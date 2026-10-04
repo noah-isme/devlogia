@@ -17,6 +17,7 @@ import {
 import { type SeoSuggestion } from "@/lib/ai/types";
 import { generateEmbedding, cosineSimilarity } from "@/lib/ai/embeddings";
 import { auth } from "@/lib/auth";
+import { buildRateLimitHeaders, type RateLimitResult } from "@/lib/ratelimit";
 import { prisma, isDatabaseEnabled } from "@/lib/prisma";
 import { can } from "@/lib/rbac";
 import { slugify } from "@/lib/utils";
@@ -134,7 +135,7 @@ async function buildSeoResponse({
 }: {
   suggestion: SeoSuggestion & { validation?: { slugAvailable: boolean; conflictingTitles: Array<{ id: string; title: string; similarity: number }> } };
   usage: { tokensIn: number; tokensOut: number; costUsd: number };
-  rateLimit: { remaining: number; reset: number };
+  rateLimit: RateLimitResult;
   budget?: Awaited<ReturnType<typeof enforceMonthlyBudget>>;
   cached?: boolean;
 }) {
@@ -217,12 +218,4 @@ async function ensureSeoValidity(suggestion: SeoSuggestion, postId?: string) {
 function uniqueSlug(base: string) {
   const suffix = Date.now().toString(36).slice(-4);
   return `${base}-${suffix}`;
-}
-
-function buildRateLimitHeaders(result: { remaining: number; reset: number }, limit: number) {
-  return {
-    "X-RateLimit-Limit": String(limit),
-    "X-RateLimit-Remaining": String(Math.max(0, Math.floor(result.remaining))),
-    "X-RateLimit-Reset": String(result.reset),
-  };
 }

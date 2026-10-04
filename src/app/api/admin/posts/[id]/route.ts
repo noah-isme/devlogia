@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
-import type { PostStatus, PrismaClient } from "@prisma/client";
+import type { PostStatus } from "@prisma/client";
 
 import { auth } from "@/lib/auth";
 import { recordAuditLog } from "@/lib/audit";
@@ -10,18 +10,8 @@ import { notifySearchEngines, siteConfig } from "@/lib/seo";
 import { triggerOutbound } from "@/lib/webhooks";
 import { upsertPostSchema } from "@/lib/validations/post";
 import { createPostRevisionSnapshot } from "@/lib/cms/revisions";
-
-function unauthorizedResponse() {
-  return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-}
-
-function forbiddenResponse() {
-  return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-}
-
-function notFoundResponse() {
-  return NextResponse.json({ error: "Not found" }, { status: 404 });
-}
+import { ensureUniqueSlug } from "@/lib/cms/slugs";
+import { forbidden, notFound, unauthorized } from "@/lib/api/responses";
 
 function writerPublishForbiddenResponse() {
   return NextResponse.json({ error: "Writers can only save drafts" }, { status: 403 });
@@ -48,22 +38,6 @@ function normalizeTags(tags: string[] | undefined) {
   );
 }
 
-async function ensureUniqueSlug(prismaClient: PrismaClient, baseSlug: string, excludeId: string) {
-  for (let counter = 0; ; counter += 1) {
-    const candidate = counter === 0 ? baseSlug : `${baseSlug}-${counter}`;
-    const existing = await prismaClient.post.findFirst({
-      where: {
-        slug: candidate,
-        NOT: { id: excludeId },
-      },
-    });
-
-    if (!existing) {
-      return candidate;
-    }
-  }
-}
-
 export async function GET(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
@@ -73,7 +47,7 @@ export async function GET(
   const { prisma } = prismaModule;
   const session = await auth();
   if (!session?.user) {
-    return unauthorizedResponse();
+    return unauthorized();
   }
 
   const post = await prisma.post.findUnique({
@@ -82,11 +56,11 @@ export async function GET(
   });
 
   if (!post) {
-    return notFoundResponse();
+    return notFound();
   }
 
   if (!can(session.user, "post:update", post)) {
-    return forbiddenResponse();
+    return forbidden();
   }
 
   return NextResponse.json({ post });
@@ -102,17 +76,17 @@ export async function PATCH(
   const session = await auth();
 
   if (!session?.user) {
-    return unauthorizedResponse();
+    return unauthorized();
   }
 
   const post = await prisma.post.findUnique({ where: { id } });
 
   if (!post) {
-    return notFoundResponse();
+    return notFound();
   }
 
   if (!can(session.user, "post:update", post)) {
-    return forbiddenResponse();
+    return forbidden();
   }
 
   const json = await request.json().catch(() => ({}));
@@ -133,7 +107,7 @@ export async function PATCH(
 
   const normalizedTags = normalizeTags(data.tags);
   const baseSlug = slugify(data.slug);
-  const slug = await ensureUniqueSlug(prisma, baseSlug, id);
+  const slug = await ensureUniqueSlug(prisma.post, baseSlug, id);
 
   const publishedAt = (() => {
     const requestedPublishedAt = data.publishedAt ? new Date(data.publishedAt) : null;
@@ -266,17 +240,17 @@ export async function DELETE(
   const session = await auth();
 
   if (!session?.user) {
-    return unauthorizedResponse();
+    return unauthorized();
   }
 
   const post = await prisma.post.findUnique({ where: { id } });
 
   if (!post) {
-    return notFoundResponse();
+    return notFound();
   }
 
   if (!can(session.user, "post:delete", post)) {
-    return forbiddenResponse();
+    return forbidden();
   }
 
   await prisma.$transaction([

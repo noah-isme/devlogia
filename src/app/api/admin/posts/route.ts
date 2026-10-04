@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import type { PostStatus, Prisma, PrismaClient } from "@prisma/client";
+import type { PostStatus, Prisma } from "@prisma/client";
 
 import { auth } from "@/lib/auth";
 import { recordAuditLog } from "@/lib/audit";
@@ -10,18 +10,12 @@ import { notifySearchEngines, siteConfig } from "@/lib/seo";
 import { triggerOutbound } from "@/lib/webhooks";
 import { createPostSchema, postStatusValues } from "@/lib/validations/post";
 import { createPostRevisionSnapshot } from "@/lib/cms/revisions";
+import { ensureUniqueSlug } from "@/lib/cms/slugs";
+import { forbidden, unauthorized } from "@/lib/api/responses";
 
 type AdminPostWithTags = Prisma.PostGetPayload<{
   include: { tags: { include: { tag: true } } };
 }>;
-
-function unauthorizedResponse() {
-  return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-}
-
-function forbiddenResponse() {
-  return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-}
 
 function badRequestResponse(message: string) {
   return NextResponse.json({ error: message }, { status: 400 });
@@ -37,22 +31,12 @@ function normalizeTags(tags: string[] | undefined) {
   );
 }
 
-async function ensureUniqueSlug(prismaClient: PrismaClient, baseSlug: string) {
-  for (let counter = 0; ; counter += 1) {
-    const candidate = counter === 0 ? baseSlug : `${baseSlug}-${counter}`;
-    const existing = await prismaClient.post.findUnique({ where: { slug: candidate } });
-    if (!existing) {
-      return candidate;
-    }
-  }
-}
-
 export async function GET(request: Request) {
   const prismaModule = await import("@/lib/prisma");
   const { safeFindMany } = prismaModule;
   const session = await auth();
   if (!session?.user) {
-    return unauthorizedResponse();
+    return unauthorized();
   }
 
   const { user } = session;
@@ -80,11 +64,11 @@ export async function POST(request: Request) {
   const session = await auth();
 
   if (!session?.user) {
-    return unauthorizedResponse();
+    return unauthorized();
   }
 
   if (!can(session.user, "post:create")) {
-    return forbiddenResponse();
+    return forbidden();
   }
 
   const prismaModule = await import("@/lib/prisma");
@@ -99,7 +83,7 @@ export async function POST(request: Request) {
   const title = data?.title?.trim() || "Untitled draft";
   const defaultSlugSource = data?.slug ?? title;
   const baseSlug = slugify(defaultSlugSource) || `untitled-${Date.now()}`;
-  const slug = await ensureUniqueSlug(prisma, baseSlug);
+  const slug = await ensureUniqueSlug(prisma.post, baseSlug);
   const normalizedTags = normalizeTags(data?.tags);
   const status = (isWriter ? "DRAFT" : data?.status ?? "DRAFT") as PostStatus;
   const requestedPublishedAt = data?.publishedAt ? new Date(data.publishedAt) : null;

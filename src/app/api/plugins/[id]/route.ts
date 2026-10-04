@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
+import { forbidden, unauthorized } from "@/lib/api/responses";
 import { auth } from "@/lib/auth";
 import { can } from "@/lib/rbac";
 import { logger } from "@/lib/logger";
@@ -8,9 +9,6 @@ import { prisma, isDatabaseEnabled } from "@/lib/prisma";
 type RouteParams = {
   params: Promise<{ id: string }>;
 };
-
-const unauthorized = () => NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-const forbidden = () => NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
 export const dynamic = "force-dynamic";
 

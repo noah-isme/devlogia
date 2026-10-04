@@ -2,43 +2,7 @@
 
 import { useMemo } from "react";
 import { Button } from "@/components/ui/button";
-
-type DiffLine = {
-  type: "add" | "delete" | "same";
-  line: string;
-  lineNumOld?: number;
-  lineNumNew?: number;
-};
-
-function computeLineDiff(oldText: string, newText: string): DiffLine[] {
-  const oldLines = oldText.split("\n");
-  const newLines = newText.split("\n");
-  const diffs: DiffLine[] = [];
-
-  let oldIdx = 0;
-  let newIdx = 0;
-
-  while (oldIdx < oldLines.length || newIdx < newLines.length) {
-    const oldLine = oldLines[oldIdx];
-    const newLine = newLines[newIdx];
-
-    if (oldLine === newLine) {
-      if (oldLine !== undefined) {
-        diffs.push({ type: "same", line: oldLine, lineNumOld: oldIdx + 1, lineNumNew: newIdx + 1 });
-      }
-      oldIdx++;
-      newIdx++;
-    } else if (newLine !== undefined && (!oldLines.slice(oldIdx).includes(newLine) || newLines.slice(newIdx).includes(oldLine))) {
-      diffs.push({ type: "add", line: newLine, lineNumNew: newIdx + 1 });
-      newIdx++;
-    } else if (oldLine !== undefined) {
-      diffs.push({ type: "delete", line: oldLine, lineNumOld: oldIdx + 1 });
-      oldIdx++;
-    }
-  }
-
-  return diffs;
-}
+import { computeLineDiff } from "@/lib/cms/line-diff";
 
 type RevisionDiffModalProps = {
   isOpen: boolean;
@@ -113,10 +77,10 @@ export function RevisionDiffModal({
                   }
                 >
                   <td className="w-10 select-none border-r border-border/50 px-2 py-1 text-right text-[10px] text-muted-foreground/60">
-                    {line.lineNumOld ?? ""}
+                    {line.lineNumFrom ?? ""}
                   </td>
                   <td className="w-10 select-none border-r border-border/50 px-2 py-1 text-right text-[10px] text-muted-foreground/60">
-                    {line.lineNumNew ?? ""}
+                    {line.lineNumTo ?? ""}
                   </td>
                   <td className="w-6 select-none text-center font-bold">
                     {line.type === "add" ? "+" : line.type === "delete" ? "-" : " "}

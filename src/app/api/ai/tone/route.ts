@@ -12,6 +12,7 @@ import {
 } from "@/lib/ai/guardrails";
 import { type TonePreset } from "@/lib/ai/types";
 import { auth } from "@/lib/auth";
+import { buildRateLimitHeaders } from "@/lib/ratelimit";
 import { can } from "@/lib/rbac";
 
 const requestSchema = z.object({
@@ -112,12 +113,4 @@ export async function POST(request: Request) {
     console.error("AI tone analyzer failed", error);
     return NextResponse.json({ error: "AI request failed" }, { status: 502 });
   }
-}
-
-function buildRateLimitHeaders(result: { remaining: number; reset: number }, limit: number) {
-  return {
-    "X-RateLimit-Limit": String(limit),
-    "X-RateLimit-Remaining": String(Math.max(0, Math.floor(result.remaining))),
-    "X-RateLimit-Reset": String(result.reset),
-  };
 }
