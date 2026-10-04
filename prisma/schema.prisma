@@ -7,13 +7,21 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+// Declaration order mirrors the MySQL ENUM: the original three values come
+// first and the review states are appended, so widening the column is an
+// INSTANT metadata change on MySQL 8. Append new values at the end.
 enum PostStatus {
   DRAFT
+  PUBLISHED
+  SCHEDULED
   IN_REVIEW
   CHANGES_REQUESTED
   APPROVED
-  PUBLISHED
-  SCHEDULED
+}
+
+enum ApiKeyStatus {
+  ACTIVE
+  REVOKED
 }
 
 enum RoleName {
@@ -121,6 +129,7 @@ model User {
   presenceStates  PresenceState[]
   createdWorkspaces Workspace[] @relation("WorkspaceCreator")
   bookmarks       Bookmark[]
+  apiKeys         ApiKey[]
 }
 
 model Role {
@@ -387,7 +396,7 @@ model UserProfile {
   lastInsightRefresh    DateTime?
   createdAt             DateTime              @default(now())
   updatedAt             DateTime              @updatedAt
-  user                  User                  @relation(fields: [userId], references: [id])
+  user                  User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
   affinities            UserContentAffinity[]
 }
 
@@ -401,7 +410,7 @@ model ContentVector {
   highlights      Json?
   createdAt       DateTime              @default(now())
   updatedAt       DateTime              @updatedAt
-  post            Post                  @relation(fields: [postId], references: [id])
+  post            Post                  @relation(fields: [postId], references: [id], onDelete: Cascade)
   affinities      UserContentAffinity[]
 }
 
@@ -414,8 +423,8 @@ model UserContentAffinity {
   lastEngagedAt   DateTime?
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
-  userProfile     UserProfile   @relation(fields: [userProfileId], references: [id])
-  contentVector   ContentVector @relation(fields: [contentVectorId], references: [id])
+  userProfile     UserProfile   @relation(fields: [userProfileId], references: [id], onDelete: Cascade)
+  contentVector   ContentVector @relation(fields: [contentVectorId], references: [id], onDelete: Cascade)
 
   @@unique([userProfileId, contentVectorId])
   @@index([contentVectorId])
@@ -847,4 +856,25 @@ model Bookmark {
   @@unique([userId, postId])
   @@index([userId])
   @@index([postId])
+}
+
+// Admin-issued API keys. Only the SHA-256 hash of the secret is stored; the
+// plaintext is returned once at issue time.
+model ApiKey {
+  id          String       @id @default(cuid()) @db.VarChar(191)
+  name        String       @db.VarChar(191)
+  keyHash     String       @unique @db.VarChar(64)
+  keyPrefix   String       @db.VarChar(16)
+  keyLast4    String       @db.VarChar(4)
+  scopes      Json         @default("[]")
+  status      ApiKeyStatus @default(ACTIVE)
+  createdById String?      @db.VarChar(191)
+  createdBy   User?        @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime     @default(now())
+  expiresAt   DateTime?
+  lastUsedAt  DateTime?
+  revokedAt   DateTime?
+
+  @@index([status])
+  @@index([createdById])
 }

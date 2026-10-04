@@ -56,3 +56,6 @@ node_modules/
 
 
 .env*.local
+
+# temp configs + baseline migrations written by scripts/database/verify-migrations.mjs
+/.verify-migrations/
