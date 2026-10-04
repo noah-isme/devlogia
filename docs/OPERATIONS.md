@@ -14,8 +14,9 @@ Platform modules for AI recommendations, tenants, workspaces, marketplace billin
 
 Operational caveats from the current audit:
 
-- Lint, TypeScript, unit tests, and production build pass as of 14 July 2026. The build still emits non-blocking notices for stale browser baseline data, database-disabled static rendering, unavailable Prisma `$use` middleware, and an edge-runtime page.
-- Prisma migrations do not yet cover every model in `schema.prisma`; deploy only the CMS/blog scope with the checked-in migrations until the beta platform tables receive migration coverage.
+- Lint, TypeScript, unit tests, and production build pass as of 14 July 2026. The build still emits non-blocking notices for stale browser baseline data, database-disabled static rendering, and unavailable Prisma `$use` middleware.
+- Prisma migrations now cover every model in `schema.prisma`, and CI verifies them against MySQL 8 (`scripts/database/verify-migrations.mjs`). Follow the [production migration runbook](DEPLOYMENT.md#production-migration-runbook) for the release that applies them.
+- Beta modules are gated by `BETA_MODULES` (off in production by default); see [Beta Platform Modules](DEPLOYMENT.md#beta-platform-modules).
 
 ## 📦 Environment Overview
 
@@ -41,7 +42,7 @@ Operational caveats from the current audit:
 ### Backups
 
 1. **Managed snapshots (recommended):**
-   - Enable automated daily snapshots with a 7–14 day retention policy on your managed MySQL provider.
+   - Enable automated daily snapshots with 14-day retention (minimum) on your managed MySQL provider (see [BACKUP_RESTORE.md](BACKUP_RESTORE.md)).
    - For PlanetScale, enable [backup scheduling](https://planetscale.com/docs/concepts/backups). For Aurora/RDS, configure automated backups with PITR.
 2. **Ad-hoc logical backup:**
    - Run `mysqldump --single-transaction --column-statistics=0 --routines --triggers --databases devlogia > devlogia-$(date +%F).sql`.
@@ -132,7 +133,7 @@ Server-side uploads use a secret key and bypass RLS; client-side previews rely o
 
 ## 🔁 Data Migration Aids
 
-- `pnpm etl` — ETL helper for importing data from the legacy PostgreSQL source into MySQL.
+- `pnpm etl` — ETL helper for importing legacy data into MySQL. The legacy source must be a MySQL database, not PostgreSQL: legacy pages are read with a raw MySQL `SELECT ... published ... FROM Page`, and each `published` value is mapped to `status`/`publishedAt`.
 - `pnpm shadow:compare` — Compare JSON hashes between the legacy API and the new stack for parity verification.
 - Always run migrations in a staging environment before touching production data.
 

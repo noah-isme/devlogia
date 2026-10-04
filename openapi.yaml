@@ -22,6 +22,11 @@ components:
       in: cookie
       name: next-auth.session-token
       description: Session token issued by NextAuth. In browsers it is managed automatically after sign-in.
+    ApiKeyAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: devlogia_sk_...
+      description: "Scoped API key issued from /admin/api-keys; send as Authorization: Bearer"
   schemas:
     SessionUser:
       type: object
@@ -434,7 +439,7 @@ paths:
                 - file
       responses:
         "200":
-          description: Upload succeeded (returns stub provider when S3 isn't configured).
+          description: Upload succeeded (returns stub provider when Supabase Storage isn't configured).
           content:
             application/json:
               schema:

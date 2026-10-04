@@ -14,7 +14,7 @@
 | ------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
 | [![MDX editor](docs/assets/preview/editor.png)](docs/assets/preview/editor.png) | [![Mobile journal](docs/assets/preview/blog-mobile.png)](docs/assets/preview/blog-mobile.png) |
 
-The curated screenshots were captured with Playwright against the seeded production build on 14 July 2026. The separate `tests/e2e/visual-smoke.spec.ts` run writes 19 full-page desktop/mobile captures to `test-results/visual-smoke-*`; the selected production captures above live in `docs/assets/preview/` so they remain available outside Playwright artifacts.
+The curated screenshots come from `tests/e2e/visual-smoke.spec.ts`, captured with Playwright against the seeded production build on 14 July 2026. That spec writes 19 full-page desktop/mobile captures to `test-results/visual-smoke-*`; the selected production captures above live in `docs/assets/preview/` so they remain available outside Playwright artifacts.
 
 ## Release scope
 
@@ -24,7 +24,7 @@ The production release scope is the CMS/blog experience:
 - **Automated Multi-Language MDX Translation**: Pipeline preserving code snippets and MDX tags while auto-translating posts into Indonesian, Spanish, French, German, Japanese, Chinese, and English (`/api/ai/translate` & `/api/posts/translate`).
 - **Text-to-Speech (TTS) Audio Article Player**: Clean narration prose extraction, estimated reading duration, chapter generation, and glassmorphic Web Speech API player with playback speed controls (`0.75x`–`2.0x`) and animated audio waves (`/api/tts` & `<AudioArticlePlayer />`).
 - **Editorial Approval Pipeline**: Structured multi-tier editorial approval workflow (`DRAFT` → `IN_REVIEW` → `CHANGES_REQUESTED` → `APPROVED` → `PUBLISHED` / `SCHEDULED`) with review queue dashboard (`/admin/reviews` & `/api/admin/posts/[id]/review`).
-- **API Key & Access Token Manager**: Environment API key loading (`DEVPORTAL_SANDBOX_API_KEY`, `FEDERATION_API_KEY`, `DEVLOGIA_SDK_TOKEN`, `API_KEYS`), cryptographically secure scoped token issuance (`devlogia_sk_...`), scope validation, and Admin Console UI (`/admin/api-keys` & `/api/admin/api-keys`).
+- **API Key & Access Token Manager**: Environment API key loading (`DEVPORTAL_SANDBOX_API_KEY`, `FEDERATION_API_KEY`, `DEVLOGIA_SDK_TOKEN`, `API_KEYS`), cryptographically secure scoped token issuance (`devlogia_sk_...`), scope validation, and Admin Console UI (`/admin/api-keys` & `/api/admin/api-keys`). Managed keys are stored in MySQL as SHA-256 hashes; the plaintext secret is shown once at issue time.
 - Admin authentication, dashboard, RBAC, posts, pages, revisions, scheduled publishing, media, users, audit log, settings, and analytics.
 - MDX editing with autosave, local recovery, preview, AI-assist controls, cover media, and tags.
 - RSS, sitemap, Open Graph images, structured data, health/readiness endpoints, rate limiting, telemetry, and webhook revalidation.
@@ -47,13 +47,38 @@ The checked-in beta SDK exports `DevlogiaSDK` with `feed`, `insights`, `federati
 
 ## Quick start
 
-Requirements: Node.js 20+, pnpm 8+, Docker with Compose, and a Playwright-compatible browser for E2E tests.
+Requirements: Node.js 22+ (`.nvmrc` pins 24; CI runs 22 and 24), pnpm 8+, and a Playwright-compatible browser for E2E tests. Docker is optional (only for the MySQL path below).
+
+`package.json` declares `"engines": { "node": "22.x || 24.x" }`; that is what Vercel reads. `.nvmrc` is a convenience for local nvm users only.
+
+### Local development with SQLite (default, no Docker)
 
 ```bash
 pnpm install
 cp .env.example .env
-pnpm db:up
-pnpm db:reset
+# in .env, set:
+# DATABASE_URL="file:./dev.db"
+pnpm db:local        # generate the SQLite schema + client, reset the DB, seed
+pnpm dev:local       # next dev on http://localhost:3001
+pnpm test:local      # Vitest against the SQLite client
+pnpm test:e2e:local  # Playwright against the SQLite client
+```
+
+How it works:
+
+- `pnpm db:sqlite:schema` (run by `pnpm db:local`) derives the gitignored `prisma/sqlite/schema.prisma` from `prisma/schema.prisma` (provider swapped to `sqlite`, `@db.*` attributes stripped). SQLite paths are relative to that generated schema, so `DATABASE_URL="file:./dev.db"` puts the database at `prisma/sqlite/dev.db`; after `pnpm db:local` that is the only DB file (nothing is created at the repo root).
+- All `*:local` scripts go through `scripts/database/local-db.mjs`, which loads `.env`, refuses to run unless `DATABASE_URL` starts with `file:`, and sets `PRISMA_SCHEMA=prisma/sqlite/schema.prisma` for the child process. It needs no extra dependencies and works on Windows. Never set `PRISMA_SCHEMA` yourself in CI or Vercel; `prisma.config.ts` throws if it is set while `CI` or `VERCEL` is set.
+- `pnpm db:local` runs `prisma db push --force-reset`. Prisma blocks that command when it is invoked by an AI agent, so a human must run `pnpm db:local`.
+- `pnpm install` (`postinstall`) and `pnpm test` (`pretest`) regenerate the **MySQL** Prisma client (there is no `prebuild`). After either, rerun `pnpm db:local` (or `node scripts/database/local-db.mjs generate`) before `pnpm dev:local`. `pnpm prisma:generate:mysql` switches back to the MySQL client explicitly.
+- SQLite uses `db push`, never the migration files. Parity caveats: text comparisons are case-sensitive on SQLite but case-insensitive under MySQL's default collation; enums are stored as TEXT and not enforced; `Decimal` and `Json` are stored as REAL/TEXT; there are no DB-side `ON UPDATE` timestamps. **CI MySQL is the authoritative gate** (it also runs `scripts/database/verify-migrations.mjs`).
+
+### Local development with MySQL (optional, Docker)
+
+```bash
+pnpm install
+cp .env.example .env   # keep the mysql:// DATABASE_URL
+pnpm db:up             # Docker Compose MySQL 8
+pnpm db:reset          # apply migrations + deterministic seed
 pnpm dev
 ```
 
@@ -156,7 +181,7 @@ Operational/API routes:
 - `/api/admin/api-keys` & `/api/admin/api-keys/[id]` list, issue, and revoke scoped API keys and access tokens.
 - `/api/health` reports component status, latency, version, schema state, and rate-limit diagnostics.
 - `/api/ready` returns `503` during maintenance, database failure, or pending migrations.
-- `/api/docs` renders interactive Swagger UI for the checked-in schema.
+- `/api/docs` renders the MDX-powered API reference built from the generated schema.
 - `/api/openapi.json` and `/api/docs/openapi.json` expose the generated OpenAPI document.
 - `/api/rss`, `/api/sitemap`, and `/api/og` power discovery and social previews.
 - `/api/workspaces` and `/api/workspaces/[id]` support tenant collaboration room management, including member assignments and presence metadata.
@@ -172,25 +197,39 @@ Use `.env.example` as the complete local reference, `.env.test` for deterministi
 - Core: `DATABASE_URL`, `NEXTAUTH_URL`, `NEXTAUTH_SECRET`, `NEXT_PUBLIC_APP_URL`.
 - Storage: `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `SUPABASE_STORAGE_BUCKET`.
 - AI: `AI_PROVIDER`, model variables, provider keys, and rate-limit/TTL settings.
-- Operations: `MAINTENANCE_MODE`, `RATE_LIMIT_REDIS_URL`, `SENTRY_*`, `LOGTAIL_TOKEN`, and CSP reporting.
+- Operations: `MAINTENANCE_MODE`, `RATE_LIMIT_REDIS_URL`/`REDIS_URL`, `REDIS_REQUIRED`, `SENTRY_*`, `LOGTAIL_TOKEN`, and CSP reporting.
 - Optional/beta: analytics, newsletter, tenant, billing, federation, SDK, and developer-portal variables.
+- Local SQLite only: `PRISMA_SCHEMA` (set automatically by `scripts/database/local-db.mjs`; never set it in CI or Vercel).
+
+### Beta modules, Redis, and API keys
+
+- `BETA_MODULES` gates the beta platform modules (`workspaces`, `marketplace`, `federation`, `extensions`, `devportal`). Set a comma list or `all`. When unset or empty, every module is enabled outside production (`NODE_ENV !== "production"`) and none in production; disabled modules return 404 from `src/proxy.ts` and their navigation links are hidden. Set it before building, because prerendered links may capture the build-time value. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#beta-platform-modules).
+- `RATE_LIMIT_REDIS_URL` (preferred) or `REDIS_URL` backs rate limiting and webhook replay protection. An empty `RATE_LIMIT_REDIS_URL` falls through to `REDIS_URL`.
+- `REDIS_REQUIRED` marks Redis as mandatory. It defaults to on when `VERCEL_ENV=production`; set `REDIS_REQUIRED=true` explicitly on any non-Vercel production host. When required Redis is missing, the app logs an error and `/api/health` reports `redis: error` (overall `degraded`); requests still succeed using per-instance memory.
+- `REDIS_RETRY_COOLDOWN_MS` (optional, default `45000`) is how long the Redis circuit breaker stays open after a connect or command error before Redis is tried again.
+- `INTERNAL_REQUEST_SECRET` enables the `x-devlogia-internal` rate-limit bypass header; the header is ignored when this is unset.
+- Managed API keys issued from `/admin/api-keys` are stored in MySQL as SHA-256 hashes (`ApiKey` table); the plaintext `devlogia_sk_...` secret is shown once and cannot be recovered.
 
 `AUTH_SECRET` is accepted as a compatibility override by NextAuth middleware, but `NEXTAUTH_SECRET` is the canonical key in the checked-in environment templates and is also required by CMS preview tokens.
 
-When `DATABASE_URL` is absent, build-time read helpers return empty results so static/documentation builds can complete. Runtime mutations and database-backed pages still need MySQL.
+When `DATABASE_URL` is absent, build-time read helpers return empty results so static/documentation builds can complete. Runtime mutations and database-backed pages still need a database (MySQL in CI and production, SQLite for local development).
 
 ## Common commands
 
 | Command                              | Purpose                                                                   |
 | ------------------------------------ | ------------------------------------------------------------------------- |
 | `pnpm dev`                           | Start the Next.js development server                                      |
+| `pnpm db:local`                      | Generate the SQLite schema/client, reset and seed `prisma/sqlite/dev.db`  |
+| `pnpm dev:local` / `pnpm test:local` | Run the dev server or Vitest against the local SQLite database            |
+| `pnpm test:e2e:local`                | Run Playwright against the local SQLite database                          |
+| `pnpm prisma:generate:mysql`         | Switch the generated Prisma client back to MySQL                          |
 | `pnpm build` / `pnpm start`          | Build and serve production output                                         |
 | `pnpm lint`                          | Run ESLint with zero warnings allowed                                     |
 | `pnpm typecheck`                     | Run TypeScript without emitting files                                     |
 | `pnpm test` / `pnpm test:watch`      | Run Vitest once or in watch mode                                          |
 | `pnpm test:e2e`                      | Run Playwright; the configured dev server starts automatically            |
 | `pnpm test:e2e:full`                 | Start MySQL, reset/seed the test DB, then run all Playwright specs        |
-| `pnpm db:up` / `pnpm db:down`        | Start or stop Docker Compose services                                     |
+| `pnpm db:up` / `pnpm db:down`        | Start or stop the optional Docker Compose MySQL services                  |
 | `pnpm db:reset`                      | Reset the configured database with migrations and deterministic seed data |
 | `pnpm db:backup` / `pnpm db:restore` | Create or restore a MySQL logical backup                                  |
 | `pnpm openapi:generate`              | Regenerate `openapi.yaml` after API changes                               |
@@ -225,7 +264,8 @@ The full Playwright suite should still be run for the target release environment
 
 ## CMS workflow
 
-- Posts support `DRAFT`, `SCHEDULED`, and `PUBLISHED` states plus cursor pagination and filters.
+- Posts support six states - `DRAFT`, `IN_REVIEW`, `CHANGES_REQUESTED`, `APPROVED`, `SCHEDULED`, and `PUBLISHED` - plus cursor pagination and filters. See the **Editorial Approval Pipeline** entry under [Release scope](#release-scope) for how posts move between them.
+- Static pages use the same `status`/`publishedAt` fields; the page form still exposes a single published toggle, and only `PUBLISHED` pages with `publishedAt` in the past are served publicly.
 - Successful post/page writes create revision snapshots; the admin UI can restore prior revisions.
 - `pnpm posts:publish-scheduled` publishes due posts and records scheduled-worker audit metadata.
 - Writers remain draft-only; higher roles receive publish/schedule capabilities according to RBAC.

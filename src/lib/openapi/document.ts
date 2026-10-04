@@ -17,6 +17,13 @@ registry.registerComponent("securitySchemes", "CookieAuth", {
   description: "Session token issued by NextAuth. In browsers it is managed automatically after sign-in.",
 });
 
+registry.registerComponent("securitySchemes", "ApiKeyAuth", {
+  type: "http",
+  scheme: "bearer",
+  bearerFormat: "devlogia_sk_...",
+  description: "Scoped API key issued from /admin/api-keys; send as Authorization: Bearer",
+});
+
 const SessionUserSchema = registry.register(
   "SessionUser",
   z
@@ -34,7 +41,7 @@ const SessionSchema = registry.register(
   z
     .object({
       user: SessionUserSchema.optional(),
-      expires: z.string().datetime().openapi({ example: new Date().toISOString() }),
+      expires: z.string().datetime().openapi({ example: "2026-07-23T12:19:12.720Z" }),
     })
     .openapi({ title: "NextAuth Session" }),
 );
@@ -248,7 +255,7 @@ registerPath({
   },
   responses: {
     200: {
-      description: "Upload succeeded (returns stub provider when S3 isn't configured).",
+      description: "Upload succeeded (returns stub provider when Supabase Storage isn't configured).",
       content: { "application/json": { schema: UploadResponseSchema } },
     },
     400: { description: "Bad request", content: { "application/json": { schema: ErrorResponse } } },
