@@ -2,7 +2,12 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { auth } from "@/lib/auth";
-import { getAllApiKeys, issueApiKey, type ApiKeyScope } from "@/lib/security/api-keys";
+import {
+  getAllApiKeys,
+  issueApiKey,
+  ManagedKeysUnavailableError,
+  type ApiKeyScope,
+} from "@/lib/security/api-keys";
 
 const issueKeySchema = z.object({
   name: z.string().trim().min(1, "Name is required").max(100),
@@ -20,7 +25,7 @@ export async function GET() {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  const keys = getAllApiKeys().map((k) => ({
+  const keys = (await getAllApiKeys()).map((k) => ({
     ...k,
     key: k.displayKey, // Hide full secret key in list view
   }));
@@ -47,11 +52,20 @@ export async function POST(request: Request) {
 
   const { name, scopes, expiresDays } = parsed.data;
 
-  const result = issueApiKey({
-    name,
-    scopes: scopes as ApiKeyScope[],
-    expiresDays,
-  });
+  let result: Awaited<ReturnType<typeof issueApiKey>>;
+  try {
+    result = await issueApiKey({
+      name,
+      scopes: scopes as ApiKeyScope[],
+      expiresDays,
+      createdById: session.user.id ?? null,
+    });
+  } catch (error) {
+    if (error instanceof ManagedKeysUnavailableError) {
+      return NextResponse.json({ error: error.message }, { status: 503 });
+    }
+    throw error;
+  }
 
   return NextResponse.json(
     {

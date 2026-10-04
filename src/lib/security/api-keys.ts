@@ -1,39 +1,93 @@
 import crypto from "node:crypto";
 
-export type ApiKeyScope =
-  | "posts:read"
-  | "posts:write"
-  | "analytics:read"
-  | "federation:sync"
-  | "ai:use"
-  | "webhooks:trigger"
-  | "admin:full";
+import { logger } from "@/lib/logger";
+import { isDatabaseEnabled, prisma } from "@/lib/prisma";
+import {
+  AVAILABLE_SCOPES,
+  maskKey,
+  type ApiKeyRecord,
+  type ApiKeyScope,
+} from "@/lib/security/api-key-scopes";
 
-export const AVAILABLE_SCOPES: Array<{ scope: ApiKeyScope; label: string; description: string }> = [
-  { scope: "posts:read", label: "Read Posts", description: "Access published posts and content via API" },
-  { scope: "posts:write", label: "Write Posts", description: "Create and edit posts & drafts" },
-  { scope: "analytics:read", label: "Read Analytics", description: "Access analytics, visits, and reader insights" },
-  { scope: "federation:sync", label: "Federation Sync", description: "Publish and sync posts with federation network" },
-  { scope: "ai:use", label: "AI Assistant", description: "Access AI writer, translator, and summarizer tools" },
-  { scope: "webhooks:trigger", label: "Webhooks", description: "Trigger outbound webhooks and event listeners" },
-  { scope: "admin:full", label: "Full Admin", description: "Unrestricted administrative access to all APIs" },
-];
+export { AVAILABLE_SCOPES, maskKey };
+export type { ApiKeyRecord, ApiKeyScope };
 
-export type ApiKeyRecord = {
+const SECRET_PREFIX = "devlogia_sk_";
+const MANAGED_UNAVAILABLE_MESSAGE = "Managed API keys unavailable (database/migration missing)";
+const KNOWN_SCOPES = new Set<string>(AVAILABLE_SCOPES.map((entry) => entry.scope));
+
+/**
+ * Thrown when managed (database-backed) keys cannot be read or written because the
+ * database is disabled or the ApiKey table has not been migrated yet.
+ */
+export class ManagedKeysUnavailableError extends Error {
+  constructor(message = MANAGED_UNAVAILABLE_MESSAGE) {
+    super(message);
+    this.name = "ManagedKeysUnavailableError";
+  }
+}
+
+type ManagedApiKeyRow = {
   id: string;
   name: string;
-  key: string; // Plaintext or masked
-  displayKey: string; // e.g. devlogia_sk_...a3f1
-  scopes: ApiKeyScope[];
-  source: "env" | "managed";
-  status: "active" | "revoked";
-  createdAt: string;
-  expiresAt: string | null;
-  lastUsedAt: string | null;
+  keyPrefix: string;
+  keyLast4: string;
+  scopes: unknown;
+  status: string;
+  createdAt: Date;
+  expiresAt: Date | null;
+  lastUsedAt: Date | null;
 };
 
-// In-memory token store for dynamically issued keys during process runtime
-const managedKeysStore = new Map<string, ApiKeyRecord>();
+function hashSecret(secret: string): string {
+  return crypto.createHash("sha256").update(secret).digest("hex");
+}
+
+function isMissingTableError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    (error as { code?: unknown }).code === "P2021"
+  );
+}
+
+function normalizeScopes(value: unknown): ApiKeyScope[] {
+  let raw: unknown = value;
+  if (typeof raw === "string") {
+    try {
+      raw = JSON.parse(raw);
+    } catch {
+      return [];
+    }
+  }
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  return raw.filter((scope): scope is ApiKeyScope => typeof scope === "string" && KNOWN_SCOPES.has(scope));
+}
+
+function toRecord(row: ManagedApiKeyRow): ApiKeyRecord {
+  const displayKey = `${row.keyPrefix}…${row.keyLast4}`;
+  return {
+    id: row.id,
+    name: row.name,
+    key: displayKey,
+    displayKey,
+    scopes: normalizeScopes(row.scopes),
+    source: "managed",
+    status: row.status === "REVOKED" ? "revoked" : "active",
+    createdAt: row.createdAt.toISOString(),
+    expiresAt: row.expiresAt ? row.expiresAt.toISOString() : null,
+    lastUsedAt: row.lastUsedAt ? row.lastUsedAt.toISOString() : null,
+  };
+}
+
+function rethrowUnavailable(error: unknown): never {
+  if (isMissingTableError(error)) {
+    throw new ManagedKeysUnavailableError();
+  }
+  throw error;
+}
 
 /**
  * Loads API keys defined in environment variables.
@@ -141,95 +195,170 @@ export function getEnvApiKeys(): ApiKeyRecord[] {
   return envKeys;
 }
 
+
 /**
- * Returns all active environment and managed API keys.
+ * Returns environment and managed API keys plus whether managed keys could be loaded.
+ * `managedUnavailable` is true when the database is disabled or the ApiKey table is missing.
  */
-export function getAllApiKeys(): ApiKeyRecord[] {
+export async function getAllApiKeysWithStatus(): Promise<{ keys: ApiKeyRecord[]; managedUnavailable: boolean }> {
   const envKeys = getEnvApiKeys();
-  const managedKeys = Array.from(managedKeysStore.values());
-  return [...envKeys, ...managedKeys];
+  if (!isDatabaseEnabled) {
+    return { keys: envKeys, managedUnavailable: true };
+  }
+
+  try {
+    const rows = (await prisma.apiKey.findMany({ orderBy: { createdAt: "desc" } })) as ManagedApiKeyRow[];
+    return { keys: [...envKeys, ...rows.map(toRecord)], managedUnavailable: false };
+  } catch (error) {
+    if (isMissingTableError(error)) {
+      logger.warn("ApiKey table missing; listing environment API keys only");
+      return { keys: envKeys, managedUnavailable: true };
+    }
+    throw error;
+  }
 }
 
 /**
- * Issues a new scoped API key.
+ * Returns all environment and managed API keys. Managed keys never expose plaintext.
  */
-export function issueApiKey(options: {
+export async function getAllApiKeys(): Promise<ApiKeyRecord[]> {
+  const { keys } = await getAllApiKeysWithStatus();
+  return keys;
+}
+
+/**
+ * Issues a new scoped API key. Only the SHA-256 hash is stored; the plaintext
+ * secret is returned once.
+ */
+export async function issueApiKey(options: {
   name: string;
   scopes: ApiKeyScope[];
   expiresDays?: number | null;
-}): { record: ApiKeyRecord; secretKey: string } {
-  const randomBytes = crypto.randomBytes(24).toString("hex");
-  const secretKey = `devlogia_sk_${randomBytes}`;
-  const id = `key_${crypto.randomBytes(8).toString("hex")}`;
-
-  const createdAt = new Date();
-  let expiresAt: string | null = null;
-  if (options.expiresDays && options.expiresDays > 0) {
-    const expDate = new Date(createdAt.getTime() + options.expiresDays * 24 * 60 * 60 * 1000);
-    expiresAt = expDate.toISOString();
+  createdById?: string | null;
+}): Promise<{ record: ApiKeyRecord; secretKey: string }> {
+  if (!isDatabaseEnabled) {
+    throw new ManagedKeysUnavailableError();
   }
 
-  const record: ApiKeyRecord = {
-    id,
-    name: options.name.trim() || "API Key",
-    key: secretKey,
-    displayKey: maskKey(secretKey),
-    scopes: options.scopes.length > 0 ? options.scopes : ["posts:read"],
-    source: "managed",
-    status: "active",
-    createdAt: createdAt.toISOString(),
-    expiresAt,
-    lastUsedAt: null,
-  };
+  const secretKey = `${SECRET_PREFIX}${crypto.randomBytes(24).toString("hex")}`;
+  const scopes = normalizeScopes(options.scopes);
+  const createdAt = new Date();
+  const expiresAt =
+    options.expiresDays && options.expiresDays > 0
+      ? new Date(createdAt.getTime() + options.expiresDays * 24 * 60 * 60 * 1000)
+      : null;
 
-  managedKeysStore.set(id, record);
-
-  return { record, secretKey };
+  try {
+    const row = (await prisma.apiKey.create({
+      data: {
+        name: options.name.trim() || "API Key",
+        keyHash: hashSecret(secretKey),
+        keyPrefix: secretKey.slice(0, 7),
+        keyLast4: secretKey.slice(-4),
+        scopes: scopes.length > 0 ? scopes : ["posts:read"],
+        status: "ACTIVE",
+        createdById: options.createdById ?? null,
+        createdAt,
+        expiresAt,
+      },
+    })) as ManagedApiKeyRow;
+    return { record: toRecord(row), secretKey };
+  } catch (error) {
+    rethrowUnavailable(error);
+  }
 }
 
 /**
- * Revokes a managed API key.
+ * Revokes an active managed API key. Returns false when no active key matched.
  */
-export function revokeApiKey(id: string): boolean {
-  const record = managedKeysStore.get(id);
-  if (!record) {
+export async function revokeApiKey(id: string): Promise<boolean> {
+  if (!isDatabaseEnabled) {
+    throw new ManagedKeysUnavailableError();
+  }
+
+  try {
+    const result = await prisma.apiKey.updateMany({
+      where: { id, status: "ACTIVE" },
+      data: { status: "REVOKED", revokedAt: new Date() },
+    });
+    return result.count > 0;
+  } catch (error) {
+    rethrowUnavailable(error);
+  }
+}
+
+function constantTimeEquals(a: string, b: string): boolean {
+  const left = Buffer.from(a);
+  const right = Buffer.from(b);
+  if (left.length !== right.length) {
     return false;
   }
-  record.status = "revoked";
-  managedKeysStore.set(id, record);
-  return true;
+  return crypto.timingSafeEqual(left, right);
+}
+
+function checkRecord(
+  record: ApiKeyRecord,
+  requiredScope?: ApiKeyScope,
+): { valid: boolean; record?: ApiKeyRecord; reason?: string } {
+  if (record.status !== "active") {
+    return { valid: false, reason: "Invalid or revoked API key" };
+  }
+  if (record.expiresAt && new Date(record.expiresAt).getTime() < Date.now()) {
+    return { valid: false, reason: "API key has expired" };
+  }
+  if (requiredScope && !record.scopes.includes("admin:full") && !record.scopes.includes(requiredScope)) {
+    return { valid: false, reason: `API key lacks required scope: ${requiredScope}` };
+  }
+  return { valid: true, record };
 }
 
 /**
  * Verifies if an incoming API key string is valid and possesses the required scope.
  */
-export function verifyApiKey(key: string, requiredScope?: ApiKeyScope): { valid: boolean; record?: ApiKeyRecord; reason?: string } {
-  if (!key) {
+export async function verifyApiKey(
+  key: string,
+  requiredScope?: ApiKeyScope,
+): Promise<{ valid: boolean; record?: ApiKeyRecord; reason?: string }> {
+  const candidate = key?.trim();
+  if (!candidate) {
     return { valid: false, reason: "Missing API key" };
   }
 
-  const allKeys = getAllApiKeys();
-  const matched = allKeys.find((k) => k.key === key.trim() && k.status === "active");
+  const envMatch = getEnvApiKeys().find((record) => constantTimeEquals(record.key, candidate));
+  if (envMatch) {
+    return checkRecord(envMatch, requiredScope);
+  }
 
-  if (!matched) {
+  if (!isDatabaseEnabled) {
     return { valid: false, reason: "Invalid or revoked API key" };
   }
 
-  if (matched.expiresAt && new Date(matched.expiresAt).getTime() < Date.now()) {
-    return { valid: false, reason: "API key has expired" };
+  let row: ManagedApiKeyRow | null;
+  try {
+    row = (await prisma.apiKey.findUnique({ where: { keyHash: hashSecret(candidate) } })) as ManagedApiKeyRow | null;
+  } catch (error) {
+    if (isMissingTableError(error)) {
+      return { valid: false, reason: "Invalid or revoked API key" };
+    }
+    throw error;
   }
 
-  if (requiredScope && !matched.scopes.includes("admin:full") && !matched.scopes.includes(requiredScope)) {
-    return { valid: false, reason: `API key lacks required scope: ${requiredScope}` };
+  if (!row) {
+    return { valid: false, reason: "Invalid or revoked API key" };
   }
 
-  matched.lastUsedAt = new Date().toISOString();
-  return { valid: true, record: matched };
-}
-
-function maskKey(key: string): string {
-  if (key.length <= 8) {
-    return "••••••••";
+  const result = checkRecord(toRecord(row), requiredScope);
+  if (!result.valid || !result.record) {
+    return result;
   }
-  return `${key.slice(0, 7)}…${key.slice(-4)}`;
+
+  const usedAt = new Date();
+  const apiKeyId = row.id;
+  prisma.apiKey
+    .update({ where: { id: apiKeyId }, data: { lastUsedAt: usedAt } })
+    .catch((error: unknown) => {
+      logger.warn({ err: error, apiKeyId }, "Failed to record API key lastUsedAt");
+    });
+
+  return { valid: true, record: { ...result.record, lastUsedAt: usedAt.toISOString() } };
 }

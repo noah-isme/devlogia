@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { AVAILABLE_SCOPES, type ApiKeyRecord, type ApiKeyScope } from "@/lib/security/api-keys";
+import { AVAILABLE_SCOPES, type ApiKeyRecord, type ApiKeyScope } from "@/lib/security/api-key-scopes";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 
