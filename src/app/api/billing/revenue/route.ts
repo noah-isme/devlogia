@@ -1,14 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 
+import { forbidden, unauthorized } from "@/lib/api/responses";
 import { auth } from "@/lib/auth";
 import { buildRevenueReport, getRevenueSummary } from "@/lib/billing/revenue";
 import { logger } from "@/lib/logger";
 import { can } from "@/lib/rbac";
 
 export const dynamic = "force-dynamic";
-
-const unauthorized = () => NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-const forbidden = () => NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
 export async function GET(request: NextRequest) {
   const session = await auth();

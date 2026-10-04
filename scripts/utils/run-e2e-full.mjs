@@ -72,8 +72,22 @@ async function main() {
   const currentDir = path.dirname(fileURLToPath(import.meta.url));
   process.chdir(path.resolve(currentDir, "..", ".."));
 
+  // `.env` first so a local SQLite `file:` URL wins over the `.env.test` MySQL URL
+  // (loadEnvFile never overrides variables that are already set).
+  if (!process.env.CI && existsSync(".env")) {
+    process.loadEnvFile?.(".env");
+  }
   if (!process.env.CI && existsSync(".env.test")) {
     process.loadEnvFile?.(".env.test");
+  }
+
+  if (process.env.DATABASE_URL?.startsWith("file:")) {
+    // Local SQLite flow (no Docker): reset + seed, then run Playwright through the wrapper.
+    console.log("✅ SQLite file DB detected. Running pnpm db:local and the local Playwright suite.");
+    runCommand("pnpm", ["db:local"]);
+    installPlaywrightBrowsersIfRequested();
+    runCommand("pnpm", ["test:e2e:local"]);
+    return;
   }
 
   const dbUpExit = runCommand("pnpm", ["db:up"], { allowFailure: true });
@@ -86,7 +100,7 @@ async function main() {
   const { ok, host, port } = await checkDatabaseConnection();
   if (!ok) {
     console.warn(
-      "⚠️  PostgreSQL is unavailable. Skipping migrations, seeds, and Playwright suite. Start Docker with 'pnpm db:up' to enable the full E2E run.",
+      "⚠️  MySQL is unavailable. Skipping migrations, seeds, and Playwright suite. Start Docker with 'pnpm db:up' (or use SQLite: DATABASE_URL=\"file:./dev.db\" in .env) to enable the full E2E run.",
     );
     process.exit(0);
   }
@@ -97,12 +111,16 @@ async function main() {
 
   ensureMysqlDatabase();
   runCommand("pnpm", ["db:reset"]);
+  installPlaywrightBrowsersIfRequested();
+  runCommand("pnpm", ["test:e2e"]);
+}
+
+function installPlaywrightBrowsersIfRequested() {
   if (process.env.PLAYWRIGHT_INSTALL_DEPS === "1") {
     runCommand("pnpm", ["exec", "playwright", "install", "--with-deps"]);
   } else if (process.env.PLAYWRIGHT_INSTALL_BROWSERS === "1") {
     runCommand("pnpm", ["exec", "playwright", "install"]);
   }
-  runCommand("pnpm", ["test:e2e"]);
 }
 
 main().catch((error) => {

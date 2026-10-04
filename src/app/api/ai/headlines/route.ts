@@ -11,6 +11,7 @@ import {
   recordAuditLog,
 } from "@/lib/ai/guardrails";
 import { auth } from "@/lib/auth";
+import { buildRateLimitHeaders } from "@/lib/ratelimit";
 import { prisma, isDatabaseEnabled } from "@/lib/prisma";
 import { can } from "@/lib/rbac";
 
@@ -144,12 +145,4 @@ function generateAbKey(index: number) {
     return alphabet[index];
   }
   return `VAR${index + 1}`;
-}
-
-function buildRateLimitHeaders(result: { remaining: number; reset: number }, limit: number) {
-  return {
-    "X-RateLimit-Limit": String(limit),
-    "X-RateLimit-Remaining": String(Math.max(0, Math.floor(result.remaining))),
-    "X-RateLimit-Reset": String(result.reset),
-  };
 }

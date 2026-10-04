@@ -2,6 +2,9 @@
   "name": "devlogia",
   "version": "1.0.1",
   "private": true,
+  "engines": {
+    "node": "22.x || 24.x"
+  },
   "scripts": {
     "dev": "next dev --port 3001",
     "build": "next build",
@@ -24,6 +27,11 @@
     "db:up": "docker compose up -d",
     "db:down": "docker compose down",
     "db:reset": "tsx scripts/database/db-reset.ts",
+    "db:sqlite:schema": "node scripts/database/generate-sqlite-schema.mjs",
+    "db:local": "node scripts/database/local-db.mjs setup",
+    "dev:local": "node scripts/database/local-db.mjs dev",
+    "test:local": "node scripts/database/local-db.mjs test",
+    "test:e2e:local": "node scripts/database/local-db.mjs e2e",
     "db:backup": "tsx scripts/database/db-backup.ts",
     "db:restore": "tsx scripts/database/db-restore.ts",
     "openapi:generate": "tsx scripts/utils/generate-openapi.ts",
@@ -47,6 +55,7 @@
     "posts:publish-scheduled": "tsx scripts/utils/publish-scheduled.ts",
     "outbox:process": "tsx scripts/utils/process-outbox.ts",
     "prisma:generate": "prisma generate",
+    "prisma:generate:mysql": "node scripts/database/local-db.mjs generate:mysql",
     "prisma:migrate": "prisma migrate dev",
     "prisma:seed": "tsx prisma/seed.ts",
     "prisma:seed:production": "tsx --env-file=.env prisma/seed-production.ts",
@@ -118,7 +127,7 @@
     "@testing-library/react": "16.3.0",
     "@testing-library/user-event": "14.6.1",
     "@types/bcrypt": "6.0.0",
-    "@types/node": "20.19.23",
+    "@types/node": "22.20.5",
     "@types/react": "19.2.2",
     "@types/react-dom": "19.2.2",
     "@vitejs/plugin-react": "5.0.4",

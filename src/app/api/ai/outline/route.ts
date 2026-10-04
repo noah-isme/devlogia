@@ -16,6 +16,7 @@ import {
 } from "@/lib/ai/guardrails";
 import { type OutlineResult } from "@/lib/ai/types";
 import { auth } from "@/lib/auth";
+import { buildRateLimitHeaders } from "@/lib/ratelimit";
 import { can } from "@/lib/rbac";
 
 const requestSchema = z.object({
@@ -156,12 +157,4 @@ function outlineToMdx(outline: OutlineResult) {
   const intro = outline.introduction ? `${outline.introduction}\n\n` : "";
   const conclusion = outline.conclusion ? `\n## Conclusion\n\n- ${outline.conclusion}` : "";
   return `${intro}${sections}${conclusion}`.trim();
-}
-
-function buildRateLimitHeaders(result: { remaining: number; reset: number }, limit: number) {
-  return {
-    "X-RateLimit-Limit": String(limit),
-    "X-RateLimit-Remaining": String(Math.max(0, Math.floor(result.remaining))),
-    "X-RateLimit-Reset": String(result.reset),
-  };
 }

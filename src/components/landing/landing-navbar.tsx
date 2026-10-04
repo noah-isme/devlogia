@@ -2,10 +2,13 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { CommandPaletteTrigger } from "@/components/navigation/CommandPalette";
 import { LandingMobileNav } from "@/components/landing/landing-mobile-nav";
+import { isBetaModuleEnabled } from "@/lib/feature-flags";
 import { billingFrontendEnabled } from "@/lib/features";
 import { siteConfig } from "@/lib/seo";
 
 export function LandingNavbar() {
+  const showDeveloperDocs = isBetaModuleEnabled("devportal");
+
   return (
     <header className="sticky top-0 z-50 w-full border-b border-border/60 bg-background/80 backdrop-blur-xl supports-[backdrop-filter]:bg-background/70">
       <div className="mx-auto flex h-[4.5rem] max-w-[90rem] items-center justify-between px-4 sm:px-6 lg:px-10">
@@ -39,12 +42,14 @@ export function LandingNavbar() {
               Pricing
             </Link>
           ) : null}
-          <Link
-            href="/developers"
-            className="rounded-full px-4 py-2 text-muted-foreground transition hover:bg-muted hover:text-foreground hover:no-underline"
-          >
-            Docs
-          </Link>
+          {showDeveloperDocs ? (
+            <Link
+              href="/developers"
+              className="rounded-full px-4 py-2 text-muted-foreground transition hover:bg-muted hover:text-foreground hover:no-underline"
+            >
+              Docs
+            </Link>
+          ) : null}
           <Link
             href="/blog"
             className="rounded-full bg-foreground px-4 py-2 text-background transition hover:bg-foreground/90 hover:text-background hover:no-underline"
@@ -69,7 +74,10 @@ export function LandingNavbar() {
           >
             <Link href="/admin/login">Start writing</Link>
           </Button>
-          <LandingMobileNav showPricing={billingFrontendEnabled} />
+          <LandingMobileNav
+            showPricing={billingFrontendEnabled}
+            showDeveloperDocs={showDeveloperDocs}
+          />
         </div>
       </div>
     </header>

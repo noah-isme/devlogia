@@ -48,7 +48,16 @@ export async function GET() {
       },
       data: {
         posts,
-        pages,
+        // Derived legacy `published` keeps the 1.0.0 export shape after the
+        // Page/PageRevision `published` -> `status` migration.
+        pages: pages.map((page) => ({
+          ...page,
+          published: page.status === "PUBLISHED",
+          revisions: page.revisions.map((revision) => ({
+            ...revision,
+            published: revision.status === "PUBLISHED",
+          })),
+        })),
         comments,
         media,
         tags,

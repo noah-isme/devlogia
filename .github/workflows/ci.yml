@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: [20, 22]
+        node: [22, 24]
         storage: [stub, supabase]
     container:
       image: mcr.microsoft.com/playwright:v1.47.0-jammy
@@ -92,6 +92,8 @@ jobs:
             echo "Docker Compose not available; assuming database service is running."
           fi
           pnpm db:reset
+      - name: Verify Prisma migrations
+        run: node scripts/database/verify-migrations.mjs
       - name: Run lint
         run: pnpm lint
 
@@ -123,6 +125,22 @@ jobs:
           PORT: 3000
         run: pnpm test:e2e
 
+      - name: Resolve Playwright Chromium path
+        if: github.event_name == 'pull_request' && matrix.node == 24 && matrix.storage == 'stub'
+        run: echo "CHROME_PATH=$(node -e "console.log(require('playwright').chromium.executablePath())")" >> "$GITHUB_ENV"
+      # To make this blocking, delete `continue-on-error: true`.
+      - name: Lighthouse CI (advisory)
+        if: github.event_name == 'pull_request' && matrix.node == 24 && matrix.storage == 'stub'
+        continue-on-error: true
+        run: pnpm dlx @lhci/cli@0.13.1 autorun --config=./lighthouserc.ci.json
+      - name: Upload Lighthouse report
+        if: always() && github.event_name == 'pull_request' && matrix.node == 24 && matrix.storage == 'stub'
+        uses: actions/upload-artifact@v4
+        with:
+          name: lighthouse-${{ matrix.node }}-${{ matrix.storage }}
+          path: .lighthouseci
+          if-no-files-found: ignore
+
       - name: Upload coverage artifact
         uses: actions/upload-artifact@v4
         with:
@@ -149,7 +167,7 @@ jobs:
           version: 9
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
           cache: pnpm
       - name: Install dependencies
         run: pnpm install --frozen-lockfile

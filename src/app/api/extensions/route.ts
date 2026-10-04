@@ -1,12 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 
+import { forbidden, unauthorized } from "@/lib/api/responses";
 import { auth } from "@/lib/auth";
 import { listExtensions, registerExtension } from "@/lib/plugins/registry";
 import { can } from "@/lib/rbac";
 import { logger } from "@/lib/logger";
-
-const unauthorized = () => NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-const forbidden = () => NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
 export const dynamic = "force-dynamic";
 

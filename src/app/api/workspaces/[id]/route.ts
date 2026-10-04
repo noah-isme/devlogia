@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
+import { forbidden, unauthorized } from "@/lib/api/responses";
 import { auth } from "@/lib/auth";
 import { can } from "@/lib/rbac";
 import { logger } from "@/lib/logger";
@@ -9,9 +10,6 @@ import { slugify } from "@/lib/utils";
 type RouteParams = {
   params: Promise<{ id: string }>;
 };
-
-const unauthorized = () => NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-const forbidden = () => NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
 export const dynamic = "force-dynamic";
 
@@ -47,11 +45,6 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }
-
-const updateSchema = {
-  name: ["string", "min:3", "max:191"],
-  slug: ["string", "min:3", "max:191"],
-};
 
 function parseUpdateBody(body: unknown) {
   if (!body || typeof body !== "object" || Array.isArray(body)) {

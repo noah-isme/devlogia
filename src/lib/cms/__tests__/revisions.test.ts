@@ -121,7 +121,8 @@ describe("page revisions", () => {
       title: "About Us",
       slug: "about",
       contentMdx: "# About Us",
-      published: true,
+      status: "PUBLISHED" as const,
+      publishedAt: new Date("2026-01-01T00:00:00.000Z"),
     };
 
     await createPageRevisionSnapshot({
@@ -139,7 +140,8 @@ describe("page revisions", () => {
         title: "About Us",
         slug: "about",
         contentMdx: "# About Us",
-        published: true,
+        status: "PUBLISHED",
+        publishedAt: new Date("2026-01-01T00:00:00.000Z"),
       },
     });
   });
@@ -151,7 +153,8 @@ describe("page revisions", () => {
       title: "About Us (v1)",
       slug: "about-v1",
       contentMdx: "# About Us v1",
-      published: false,
+      status: "DRAFT" as const,
+      publishedAt: null,
     };
     const findUnique = vi.fn(async () => revision);
     const update = vi.fn(async () => ({ id: "page_1", title: "About Us (v1)" }));
@@ -175,7 +178,8 @@ describe("page revisions", () => {
         title: "About Us (v1)",
         slug: "about-v1",
         contentMdx: "# About Us v1",
-        published: false,
+        status: "DRAFT",
+        publishedAt: null,
       },
     });
     expect(pageRevisionCreate).toHaveBeenCalledWith({
@@ -186,7 +190,8 @@ describe("page revisions", () => {
         title: "About Us (v1)",
         slug: "about-v1",
         contentMdx: "# About Us v1",
-        published: false,
+        status: "DRAFT",
+        publishedAt: null,
       },
     });
     expect(auditLogCreate).toHaveBeenCalledWith({

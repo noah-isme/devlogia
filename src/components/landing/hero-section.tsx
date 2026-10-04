@@ -48,7 +48,11 @@ const previews = [
   },
 ] as const;
 
-export function HeroSection() {
+type HeroSectionProps = {
+  showDeveloperDocs?: boolean;
+};
+
+export function HeroSection({ showDeveloperDocs = false }: HeroSectionProps) {
   const [activeTab, setActiveTab] = useState<string>("editor");
   const activePreview = previews.find((p) => p.value === activeTab) || previews[0];
 
@@ -94,9 +98,11 @@ export function HeroSection() {
             <Button asChild variant="outline" size="lg" className="min-w-[150px] btn-interactive">
               <Link href="/admin/login">Start Writing</Link>
             </Button>
-            <Button asChild variant="ghost" size="lg" className="min-w-[140px] btn-interactive">
-              <Link href="/developers">API Docs</Link>
-            </Button>
+            {showDeveloperDocs ? (
+              <Button asChild variant="ghost" size="lg" className="min-w-[140px] btn-interactive">
+                <Link href="/developers">API Docs</Link>
+              </Button>
+            ) : null}
           </div>
         </div>
       </ScrollReveal>

@@ -4,6 +4,8 @@ import path from "node:path";
 
 import { PrismaClient, PostStatus, RoleName } from "@prisma/client";
 
+import { mapLegacyPage, type LegacyPageRow } from "@/lib/cms/legacy-page";
+
 type LegacyRole = {
   id: string;
   name: RoleName;
@@ -49,16 +51,6 @@ type LegacyPost = {
 type LegacyPostTag = {
   postId: string;
   tagId: string;
-};
-
-type LegacyPage = {
-  id: string;
-  slug: string;
-  title: string;
-  contentMdx: string;
-  published: boolean;
-  createdAt: Date;
-  updatedAt: Date;
 };
 
 type LegacyMedia = {
@@ -266,24 +258,36 @@ async function main() {
 
   await migrateTable(
     "Page",
-    () => legacy.page.findMany().then((rows) => rows as unknown as LegacyPage[]),
+    // The legacy source must be MySQL. The current Prisma client no longer selects
+    // `Page.published`, so read the legacy columns explicitly.
+    () =>
+      legacy.$queryRawUnsafe<LegacyPageRow[]>(
+        "SELECT id, title, slug, contentMdx, published, createdAt, updatedAt FROM Page",
+      ),
     async (record) => {
+      const mapped = mapLegacyPage(record);
+      if (!mapped.ok) {
+        throw new Error(mapped.error);
+      }
+      const page = mapped.page;
       await target.page.upsert({
-        where: { id: record.id },
+        where: { id: page.id },
         update: {
-          slug: record.slug,
-          title: record.title,
-          contentMdx: record.contentMdx,
-          published: record.published,
+          slug: page.slug,
+          title: page.title,
+          contentMdx: page.contentMdx,
+          status: page.status,
+          publishedAt: page.publishedAt,
         },
         create: {
-          id: record.id,
-          slug: record.slug,
-          title: record.title,
-          contentMdx: record.contentMdx,
-          published: record.published,
-          createdAt: record.createdAt,
-          updatedAt: record.updatedAt,
+          id: page.id,
+          slug: page.slug,
+          title: page.title,
+          contentMdx: page.contentMdx,
+          status: page.status,
+          publishedAt: page.publishedAt,
+          createdAt: page.createdAt,
+          updatedAt: page.updatedAt,
         },
       });
     },

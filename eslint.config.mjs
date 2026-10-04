@@ -14,6 +14,7 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // Generated and local runtime artifacts:
     "node_modules/**",
+    ".verify-migrations/**",
     "packages/*/node_modules/**",
     "coverage/**",
     "playwright-report/**",

@@ -5,6 +5,7 @@ import { ThemeToggle } from "@/components/theme/theme-toggle";
 import { SignOutButton } from "@/components/forms/sign-out-button";
 import { CommandPalette, CommandPaletteTrigger } from "@/components/navigation/CommandPalette";
 import { auth } from "@/lib/auth";
+import { getHiddenBetaHrefs, isBetaModuleEnabled } from "@/lib/feature-flags";
 import { siteConfig } from "@/lib/seo";
 
 type AdminLayoutProps = {
@@ -31,7 +32,9 @@ export default async function AdminLayout({ children }: AdminLayoutProps) {
   if (role === "superadmin" || role === "admin" || role === "tenantAdmin") {
     navItems.splice(1, 0, { href: "/admin/insights", label: "Insights" });
     navItems.splice(2, 0, { href: "/admin/analytics", label: "Analytics" });
-    navItems.splice(3, 0, { href: "/admin/federation", label: "Federation" });
+    if (isBetaModuleEnabled("federation")) {
+      navItems.splice(3, 0, { href: "/admin/federation", label: "Federation" });
+    }
     navItems.push({ href: "/admin/api-keys", label: "API Keys" });
     navItems.push({ href: "/admin/topics", label: "Topics" });
     navItems.push({ href: "/admin/users", label: "Users" });
@@ -43,7 +46,7 @@ export default async function AdminLayout({ children }: AdminLayoutProps) {
 
   return (
     <div className="fixed inset-0 overflow-hidden bg-background">
-      <CommandPalette />
+      <CommandPalette hiddenHrefs={getHiddenBetaHrefs()} />
       <div className="mx-auto flex h-full w-full max-w-[96rem] flex-col gap-6 px-4 py-6 sm:px-6 lg:flex-row lg:px-8">
         <aside className="lg:h-full lg:w-72 lg:flex-shrink-0 lg:overflow-y-auto">
           <div className="overflow-hidden rounded-3xl bg-foreground p-6 text-background shadow-2xl shadow-foreground/10">

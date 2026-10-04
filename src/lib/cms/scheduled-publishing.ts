@@ -33,8 +33,32 @@ type ScheduledPublishingClient = {
   };
   readonly outboxEvent: {
     create(input: { data: { eventType: string; payload: Prisma.InputJsonValue } }): Promise<unknown>;
+    findMany(input: {
+      where: { status: "PENDING" };
+      orderBy: { createdAt: "asc" };
+      take: number;
+    }): Promise<readonly OutboxEventRecord[]>;
+    update(input: {
+      where: { id: string };
+      data: {
+        status?: "PROCESSED" | "FAILED";
+        processedAt?: Date;
+        attempts?: number;
+        lastError?: string;
+      };
+    }): Promise<unknown>;
   };
+  $transaction<T>(fn: (tx: ScheduledPublishingTx) => Promise<T>): Promise<T>;
 };
+
+type OutboxEventRecord = {
+  readonly id: string;
+  readonly eventType: string;
+  readonly payload: unknown;
+  readonly attempts: number;
+};
+
+type ScheduledPublishingTx = Pick<ScheduledPublishingClient, "post" | "auditLog" | "outboxEvent">;
 
 /**
  * Publish due scheduled posts using transactional outbox pattern for concurrency safety.
@@ -46,12 +70,10 @@ type ScheduledPublishingClient = {
 export async function publishDueScheduledPosts(input: {
   readonly now?: Date;
   readonly prisma?: ScheduledPublishingClient;
-  readonly triggerOutbound?: typeof triggerOutbound;
   readonly notifySearchEngines?: typeof notifySearchEngines;
 } = {}) {
   const now = input.now ?? new Date();
-  const prismaClient = input.prisma ?? prisma;
-  const outbound = input.triggerOutbound ?? triggerOutbound;
+  const prismaClient: ScheduledPublishingClient = input.prisma ?? prisma;
   const notify = input.notifySearchEngines ?? notifySearchEngines;
 
   // Find due posts - but don't lock them yet; we'll use conditional update per post
@@ -59,7 +81,7 @@ export async function publishDueScheduledPosts(input: {
     where: { status: "SCHEDULED", publishedAt: { lte: now } },
     orderBy: { publishedAt: "asc" },
     take: BATCH_SIZE,
-    select: { id: true; slug: true; status: true; publishedAt: true },
+    select: { id: true, slug: true, status: true, publishedAt: true },
   });
 
   let published = 0;
@@ -72,7 +94,7 @@ export async function publishDueScheduledPosts(input: {
         const updated = await tx.post.update({
           where: { id: post.id, status: "SCHEDULED" },
           data: { status: "PUBLISHED", publishedAt: now },
-          select: { id: true; slug: true; status: true; publishedAt: true },
+          select: { id: true, slug: true, status: true, publishedAt: true },
         });
 
         // Only proceed if the post was actually updated (still SCHEDULED)
@@ -128,8 +150,8 @@ export async function processOutboxEvents(input: {
   readonly prisma?: ScheduledPublishingClient;
   readonly triggerOutbound?: typeof triggerOutbound;
   readonly batchSize?: number;
-} = {}) {
-  const prismaClient = input.prisma ?? prisma;
+} = {}): Promise<{ count: number }> {
+  const prismaClient: ScheduledPublishingClient = input.prisma ?? prisma;
   const outbound = input.triggerOutbound ?? triggerOutbound;
   const batchSize = input.batchSize ?? 50;
 
@@ -139,6 +161,8 @@ export async function processOutboxEvents(input: {
     take: batchSize,
   });
 
+  let count = 0;
+
   for (const event of pendingEvents) {
     try {
       await outbound(event.eventType, event.payload);
@@ -147,6 +171,7 @@ export async function processOutboxEvents(input: {
         where: { id: event.id },
         data: { status: "PROCESSED", processedAt: new Date() },
       });
+      count++;
     } catch (error) {
       const attempts = event.attempts + 1;
       const maxAttempts = 5;
@@ -171,4 +196,6 @@ export async function processOutboxEvents(input: {
       }
     }
   }
+
+  return { count };
 }

@@ -5,7 +5,6 @@ import { siteConfig } from "@/lib/seo";
 const WIDTH = 1200;
 const HEIGHT = 630;
 
-export const runtime = "edge";
 export const alt = `${siteConfig.name} social image`;
 export const contentType = "image/png";
 export const size = {

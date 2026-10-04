@@ -10,6 +10,7 @@ import {
   recordAuditLog,
 } from "@/lib/ai/guardrails";
 import { auth } from "@/lib/auth";
+import { buildRateLimitHeaders } from "@/lib/ratelimit";
 import { prisma } from "@/lib/prisma";
 
 const ADMIN_ROLES = new Set(["admin", "superadmin"]);
@@ -185,15 +186,4 @@ export async function POST(_request: Request, { params }: RouteParams) {
       { status: 502 },
     );
   }
-}
-
-function buildRateLimitHeaders(
-  result: { remaining: number; reset: number },
-  limit: number,
-) {
-  return {
-    "X-RateLimit-Limit": String(limit),
-    "X-RateLimit-Remaining": String(Math.max(0, Math.floor(result.remaining))),
-    "X-RateLimit-Reset": String(result.reset),
-  };
 }

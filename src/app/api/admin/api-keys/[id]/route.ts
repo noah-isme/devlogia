@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
-import { revokeApiKey } from "@/lib/security/api-keys";
+import { ManagedKeysUnavailableError, revokeApiKey } from "@/lib/security/api-keys";
 
 type RouteParams = {
   params: Promise<{ id: string }>;
@@ -21,7 +21,15 @@ export async function DELETE(request: Request, { params }: RouteParams) {
     return NextResponse.json({ error: "Environment API keys cannot be revoked via API. Remove them from process.env." }, { status: 400 });
   }
 
-  const success = revokeApiKey(id);
+  let success: boolean;
+  try {
+    success = await revokeApiKey(id);
+  } catch (error) {
+    if (error instanceof ManagedKeysUnavailableError) {
+      return NextResponse.json({ error: error.message }, { status: 503 });
+    }
+    throw error;
+  }
   if (!success) {
     return NextResponse.json({ error: "API key not found" }, { status: 404 });
   }

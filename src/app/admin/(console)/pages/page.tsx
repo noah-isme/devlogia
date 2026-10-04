@@ -39,7 +39,7 @@ export default async function PagesPage() {
       title: page.title,
       slug: page.slug,
       contentMdx: page.contentMdx,
-      published: page.published,
+      published: page.status === "PUBLISHED",
       revisions: [],
     }));
     const revisions = await prisma.pageRevision.findMany({

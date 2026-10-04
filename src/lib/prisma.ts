@@ -6,7 +6,11 @@ import { logger } from "@/lib/logger";
 const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient };
 const databaseUrl = process.env.DATABASE_URL ?? "";
 const isFakeDatabaseUrl = databaseUrl.startsWith("fake://");
-const fallbackPrismaUrl = "mysql://stub:stub@127.0.0.1:3306/devlogia_static";
+// Local SQLite development (scripts/database/local-db.mjs) sets PRISMA_SCHEMA to the SQLite schema,
+// so the stub URL must match the generated client's provider.
+const fallbackPrismaUrl = process.env.PRISMA_SCHEMA?.includes("sqlite")
+  ? "file:./static.db"
+  : "mysql://stub:stub@127.0.0.1:3306/devlogia_static";
 let loggedSkipMessage = false;
 
 const logSkipMessage = () => {

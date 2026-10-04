@@ -31,7 +31,12 @@ const QUICK_NAVS: QuickNavItem[] = [
   { id: "admin-settings", title: "AI & System Settings", description: "Privacy preferences & data backup export", href: "/admin/settings", icon: "⚙️", category: "Admin" },
 ];
 
-export function CommandPalette() {
+type CommandPaletteProps = {
+  /** Quick-nav hrefs to omit, e.g. links to disabled beta modules. */
+  hiddenHrefs?: string[];
+};
+
+export function CommandPalette({ hiddenHrefs = [] }: CommandPaletteProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResultItem[]>([]);
@@ -121,7 +126,7 @@ export function CommandPalette() {
         icon: "📄",
         badge: r.matchType[0] || "Article",
       }))
-    : QUICK_NAVS.map((nav) => ({
+    : QUICK_NAVS.filter((nav) => !hiddenHrefs.includes(nav.href)).map((nav) => ({
         id: nav.id,
         title: nav.title,
         description: nav.description,

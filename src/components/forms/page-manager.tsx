@@ -390,7 +390,7 @@ export function PageManager({ initialPages }: PageManagerProps) {
               <div>
                 <h3 className="text-lg font-semibold">Confirm Restore</h3>
                 <p className="text-xs text-muted-foreground">
-                  Are you sure you want to restore revision <span className="font-semibold text-foreground">"{restoreConfirmRevision.title}"</span>?
+                  Are you sure you want to restore revision <span className="font-semibold text-foreground">&ldquo;{restoreConfirmRevision.title}&rdquo;</span>?
                 </p>
                 <p className="mt-1 text-xs text-muted-foreground">
                   Reason: <span className="font-medium text-foreground">{restoreConfirmRevision.reason}</span> · Saved: {new Date(restoreConfirmRevision.createdAt).toLocaleString()}

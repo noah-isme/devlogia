@@ -137,4 +137,31 @@ describe("POST /api/admin/posts/[id]/ai-review", () => {
       expect.objectContaining({ postId: post.id, task: "editorial_review" }),
     );
   });
+
+  test("returns 429 with Retry-After when the rate limit is exceeded", async () => {
+    mocks.enforceCreatorRateLimit.mockResolvedValue({
+      success: false,
+      remaining: 0,
+      reset: 456,
+      limit: 30,
+      retryAfter: 42,
+    });
+    const { POST } = await import("./route");
+
+    const response = await POST(
+      new Request("http://localhost/api/admin/posts/post_1/ai-review", {
+        method: "POST",
+      }),
+      {
+        params: Promise.resolve({ id: "post_1" }),
+      },
+    );
+
+    expect(response.status).toBe(429);
+    expect(response.headers.get("Retry-After")).toBe("42");
+    expect(response.headers.get("X-RateLimit-Limit")).toBe("30");
+    expect(response.headers.get("X-RateLimit-Remaining")).toBe("0");
+    expect(response.headers.get("X-RateLimit-Reset")).toBe("456");
+    expect(mocks.writer).not.toHaveBeenCalled();
+  });
 });

@@ -7,6 +7,7 @@ import { IntegrationsSection } from "@/components/landing/integrations-section";
 import { PricingSection } from "@/components/landing/pricing-section";
 import { FAQSection } from "@/components/landing/faq-section";
 import { FinalCTA } from "@/components/landing/final-cta";
+import { isBetaModuleEnabled } from "@/lib/feature-flags";
 import { billingFrontendEnabled } from "@/lib/features";
 
 import { FeaturedArticles, type FeaturedArticleItem } from "@/components/landing/featured-articles";
@@ -24,6 +25,7 @@ export const metadata: Metadata = {
 };
 
 export default async function LandingPage() {
+  const showDeveloperDocs = isBetaModuleEnabled("devportal");
   let featuredArticles: FeaturedArticleItem[] = [];
 
   try {
@@ -52,7 +54,7 @@ export default async function LandingPage() {
 
   return (
     <div className="space-y-24 pb-24">
-      <HeroSection />
+      <HeroSection showDeveloperDocs={showDeveloperDocs} />
       {featuredArticles.length > 0 ? <FeaturedArticles articles={featuredArticles} /> : null}
       <SocialProof />
       <div id="features" className="scroll-mt-24">
@@ -66,7 +68,7 @@ export default async function LandingPage() {
         </div>
       ) : null}
       <FAQSection />
-      <FinalCTA />
+      <FinalCTA showDeveloperDocs={showDeveloperDocs} />
     </div>
   );
 }

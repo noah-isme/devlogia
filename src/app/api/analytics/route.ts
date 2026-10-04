@@ -29,7 +29,7 @@ export async function GET() {
       }),
       prisma.post.findMany({ select: { id: true, createdAt: true, publishedAt: true, status: true } }),
       prisma.page.count(),
-      prisma.page.count({ where: { published: true } }),
+      prisma.page.count({ where: { status: "PUBLISHED" } }),
       prisma.user.count(),
       prisma.user.count({ where: { isActive: true } }),
       prisma.tag.count(),

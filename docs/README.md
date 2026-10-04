@@ -2,14 +2,14 @@
 
 This directory separates current operating guidance from historical delivery notes. `README.md`, `package.json`, `.env.example`, Prisma migrations/schema, App Router routes, and executable tests are the implementation sources of truth.
 
-Last synchronized with the codebase: **23 July 2026**.
+Last synchronized with the codebase: **4 October 2026**.
 
 ## Current documentation
 
 | Document                                                                   | Purpose                                                                       |
 | -------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
 | [`../README.md`](../README.md)                                             | Product scope, screenshots, setup, routes, commands, and current verification |
-| [`DEPLOYMENT.md`](DEPLOYMENT.md)                                           | Staging/production deployment and promotion gates                             |
+| [`DEPLOYMENT.md`](DEPLOYMENT.md)                                           | Deployment, production migration runbook, rollback SQL, and beta module flags |
 | [`OPERATIONS.md`](OPERATIONS.md)                                           | Runtime, monitoring, MySQL, storage, and incident operations                  |
 | [`BACKUP_RESTORE.md`](BACKUP_RESTORE.md)                                   | Backup/restore commands and recovery checks                                   |
 | [`ALERTS.md`](ALERTS.md)                                                   | SLOs, alert conditions, routing, and runbook links                            |
@@ -55,9 +55,11 @@ Use the root README and current runbooks for local or production work.
 Regenerate the source captures with:
 
 ```bash
-pnpm db:reset
+pnpm db:local   # or `pnpm db:reset` on the MySQL path
 pnpm exec playwright test tests/e2e/visual-smoke.spec.ts --project=chromium
 ```
+
+On the SQLite path, run the spec through the wrapper instead (`pnpm test:e2e:local tests/e2e/visual-smoke.spec.ts --project=chromium`) so the SQLite client and `DATABASE_URL` are used.
 
 The test writes full-page captures to `test-results/visual-smoke-*`. Curated README assets should be recaptured against `pnpm build` + `pnpm start` so the Next.js development indicator is absent. When the UI changes materially, refresh the preview files and update the audit date in this document and the root README.
 

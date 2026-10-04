@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto";
 
+import type { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
+
+import { publishedPageWhere } from "@/lib/cms/page-status";
 
 import { siteConfig } from "@/lib/seo";
 import {
@@ -39,19 +42,26 @@ export async function GET(request: Request) {
     return buildSitemapResponse([], [], rateHeaders);
   }
 
+  // `safeFindMany` takes untyped args and swallows query errors, so a stale filter
+  // (e.g. a dropped column) would silently yield no entries. `satisfies` keeps the
+  // filters checked against the generated Prisma types at compile time.
+  const sitemapSelect = { slug: true, updatedAt: true } as const;
+  const postArgs = {
+    where: { status: "PUBLISHED" },
+    select: sitemapSelect,
+  } satisfies Prisma.PostFindManyArgs;
+  const pageArgs = {
+    where: publishedPageWhere(),
+    select: sitemapSelect,
+  } satisfies Prisma.PageFindManyArgs;
+
   let posts: SitemapEntry[] = [];
   let pages: SitemapEntry[] = [];
 
   try {
     [posts, pages] = await Promise.all([
-      prismaModule.safeFindMany<SitemapEntry>("post", {
-        where: { status: "PUBLISHED" },
-        select: { slug: true, updatedAt: true },
-      }),
-      prismaModule.safeFindMany<SitemapEntry>("page", {
-        where: { published: true },
-        select: { slug: true, updatedAt: true },
-      }),
+      prismaModule.safeFindMany<SitemapEntry>("post", postArgs),
+      prismaModule.safeFindMany<SitemapEntry>("page", pageArgs),
     ]);
   } catch (error) {
     console.error("Failed to generate sitemap", error);

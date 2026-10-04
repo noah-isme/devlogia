@@ -23,7 +23,8 @@ type PageSnapshot = {
   readonly title: string;
   readonly slug: string;
   readonly contentMdx: string;
-  readonly published: boolean;
+  readonly status: PostStatus;
+  readonly publishedAt: Date | null;
 };
 
 type PostRevisionCreateClient = {
@@ -72,7 +73,8 @@ type PageRevisionRestoreClient = {
       readonly title: string;
       readonly slug: string;
       readonly contentMdx: string;
-      readonly published: boolean;
+      readonly status: PostStatus;
+      readonly publishedAt: Date | null;
     } | null>;
     create(input: { data: Prisma.PageRevisionUncheckedCreateInput }): Promise<unknown>;
   };
@@ -124,7 +126,8 @@ export async function createPageRevisionSnapshot(input: {
       title: input.page.title,
       slug: input.page.slug,
       contentMdx: input.page.contentMdx,
-      published: input.page.published,
+      status: input.page.status,
+      publishedAt: input.page.publishedAt,
     },
   });
 }
@@ -203,7 +206,8 @@ export async function restorePageRevision(input: {
       title: revision.title,
       slug: revision.slug,
       contentMdx: revision.contentMdx,
-      published: revision.published,
+      status: revision.status,
+      publishedAt: revision.publishedAt,
     },
   });
   await input.prisma.pageRevision.create({
@@ -214,7 +218,8 @@ export async function restorePageRevision(input: {
       title: revision.title,
       slug: revision.slug,
       contentMdx: revision.contentMdx,
-      published: revision.published,
+      status: revision.status,
+      publishedAt: revision.publishedAt,
     },
   });
   await input.prisma.auditLog.create({

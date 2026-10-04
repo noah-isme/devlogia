@@ -2,7 +2,11 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { ScrollReveal } from "@/components/ui/scroll-reveal";
 
-export function FinalCTA() {
+type FinalCTAProps = {
+  showDeveloperDocs?: boolean;
+};
+
+export function FinalCTA({ showDeveloperDocs = false }: FinalCTAProps) {
   return (
     <section className="py-16">
       <ScrollReveal direction="up">
@@ -21,9 +25,11 @@ export function FinalCTA() {
             <Button asChild size="lg" className="min-w-[180px] btn-interactive shadow-md shadow-primary/20">
               <Link href="/admin/login">Create a free account</Link>
             </Button>
-            <Button asChild variant="outline" size="lg" className="min-w-[180px] btn-interactive">
-              <Link href="/developers">Read the docs</Link>
-            </Button>
+            {showDeveloperDocs ? (
+              <Button asChild variant="outline" size="lg" className="min-w-[180px] btn-interactive">
+                <Link href="/developers">Read the docs</Link>
+              </Button>
+            ) : null}
           </div>
           <p className="relative z-10 text-xs text-muted-foreground font-medium">
             Free forever. No credit card required.

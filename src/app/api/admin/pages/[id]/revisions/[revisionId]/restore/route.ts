@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { auth } from "@/lib/auth";
+import { withDerivedPublished } from "@/lib/cms/page-status";
 import { restorePageRevision } from "@/lib/cms/revisions";
 import { can } from "@/lib/rbac";
 
@@ -31,5 +32,5 @@ export async function POST(
     take: 20,
     select: { id: true, reason: true, title: true, contentMdx: true, createdAt: true },
   });
-  return NextResponse.json({ page, revisions });
+  return NextResponse.json({ page: page ? withDerivedPublished(page) : null, revisions });
 }

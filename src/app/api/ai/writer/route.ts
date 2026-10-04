@@ -12,6 +12,7 @@ import {
 } from "@/lib/ai/guardrails";
 import { type WriterAction } from "@/lib/ai/types";
 import { auth } from "@/lib/auth";
+import { buildRateLimitHeaders } from "@/lib/ratelimit";
 import { can } from "@/lib/rbac";
 import { verifyResearchSources } from "@/lib/news";
 
@@ -189,12 +190,4 @@ function chunkContent(content: string) {
     parts.push(content.slice(index, index + step));
   }
   return parts;
-}
-
-function buildRateLimitHeaders(result: { remaining: number; reset: number }, limit: number) {
-  return {
-    "X-RateLimit-Limit": String(limit),
-    "X-RateLimit-Remaining": String(Math.max(0, Math.floor(result.remaining))),
-    "X-RateLimit-Reset": String(result.reset),
-  };
 }

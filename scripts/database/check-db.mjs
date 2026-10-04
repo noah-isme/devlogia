@@ -2,7 +2,7 @@ import net from "node:net";
 import { URL, pathToFileURL } from "node:url";
 
 function resolveConnectionTarget() {
-  const fallbackPort = 5432;
+  const fallbackPort = 3306;
   let host = process.env.POSTGRES_HOST || process.env.DB_HOST;
   let port = Number(process.env.POSTGRES_PORT || process.env.DB_PORT) || undefined;
 
@@ -23,7 +23,16 @@ function resolveConnectionTarget() {
   };
 }
 
+export function isSqliteDatabaseUrl(databaseUrl = process.env.DATABASE_URL) {
+  return Boolean(databaseUrl?.startsWith("file:"));
+}
+
 export function checkDatabaseConnection(timeoutMs = 1500) {
+  if (isSqliteDatabaseUrl()) {
+    // SQLite file DB: there is no server to reach; Prisma creates the file on `pnpm db:local`.
+    return Promise.resolve({ ok: true, host: "SQLite file DB", port: undefined, sqlite: true });
+  }
+
   const { host, port } = resolveConnectionTarget();
 
   return new Promise((resolve) => {
@@ -54,12 +63,14 @@ export function checkDatabaseConnection(timeoutMs = 1500) {
 }
 
 async function runCli() {
-  const { ok, host, port } = await checkDatabaseConnection();
+  const { ok, host, port, sqlite } = await checkDatabaseConnection();
 
-  if (ok) {
-    console.log(`✅ PostgreSQL is reachable at ${host}:${port}.`);
+  if (sqlite) {
+    console.log(`✅ SQLite file DB (${process.env.DATABASE_URL}); no server to check. Run 'pnpm db:local' to create and seed it.`);
+  } else if (ok) {
+    console.log(`✅ MySQL is reachable at ${host}:${port}.`);
   } else {
-    console.warn("⚠️  PostgreSQL is not reachable. Start it with 'pnpm db:up' before running Playwright tests.");
+    console.warn("⚠️  MySQL is not reachable. Start it with 'pnpm db:up' (or use SQLite: 'pnpm db:local') before running Playwright tests.");
   }
 
   process.exit(0);

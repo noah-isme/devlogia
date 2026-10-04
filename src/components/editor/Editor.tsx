@@ -828,7 +828,7 @@ export function PostEditor({ initialPost, initialRevisions = [], mode, role, aiE
               <div>
                 <h3 className="text-lg font-semibold">Confirm Restore</h3>
                 <p className="text-xs text-muted-foreground">
-                  Are you sure you want to restore revision <span className="font-semibold text-foreground">"{restoreConfirmRevision.title}"</span>?
+                  Are you sure you want to restore revision <span className="font-semibold text-foreground">&quot;{restoreConfirmRevision.title}&quot;</span>?
                 </p>
                 <p className="mt-1 text-xs text-muted-foreground">
                   Reason: <span className="font-medium text-foreground">{restoreConfirmRevision.reason}</span> · Status: <span className="font-medium text-foreground">{restoreConfirmRevision.status}</span> · Saved: {new Date(restoreConfirmRevision.createdAt).toLocaleString()}

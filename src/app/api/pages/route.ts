@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { unstable_cache } from "next/cache";
 import { NextResponse } from "next/server";
 
+import { publishedPageWhere } from "@/lib/cms/page-status";
 import { siteConfig } from "@/lib/seo";
 import {
   buildRateLimitHeaders,
@@ -34,12 +35,12 @@ const getPages = unstable_cache(
     }
 
     const pages = await prismaModule.prisma.page.findMany({
+      where: publishedPageWhere(),
       orderBy: { updatedAt: "desc" },
       select: {
         id: true,
         title: true,
         slug: true,
-        published: true,
         updatedAt: true,
       },
     });
@@ -48,7 +49,8 @@ const getPages = unstable_cache(
       id: page.id,
       title: page.title,
       slug: page.slug,
-      published: page.published,
+      // Derived legacy field: only published pages are ever returned.
+      published: true,
       updatedAt: page.updatedAt.toISOString(),
       url: `${siteConfig.url}/${page.slug}`,
     }));

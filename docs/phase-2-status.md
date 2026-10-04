@@ -1,6 +1,6 @@
 # Phase 2 — CI + Polish Status
 
-> Historical phase record. Current local setup uses Docker Compose MySQL through `pnpm db:up` / `pnpm db:reset`; use the root README for the maintained quality-gate workflow.
+> Historical phase record. Current local setup uses SQLite through `pnpm db:local` (Docker Compose MySQL via `pnpm db:up` / `pnpm db:reset` is optional); use the root README for the maintained quality-gate workflow.
 
 ## ✅ Delivered Enhancements
 
@@ -40,11 +40,13 @@ pnpm test:e2e
 
 ## 🔌 Feature Flags & Environment Variables
 
-| Feature    | Variables                                                                                |
-| ---------- | ---------------------------------------------------------------------------------------- |
-| Analytics  | `ANALYTICS_PROVIDER`, `ANALYTICS_DOMAIN`, `ANALYTICS_SCRIPT_URL`, `ANALYTICS_WEBSITE_ID` |
-| Newsletter | `NEWSLETTER_PROVIDER`, `BUTTONDOWN_API_KEY`, `RESEND_API_KEY`, `RESEND_AUDIENCE_ID`      |
-| Uploads    | `SUPABASE_*` credentials (local stub fallback by default)                                |
+| Feature      | Variables                                                                                                                                                               |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Analytics    | `ANALYTICS_PROVIDER`, `ANALYTICS_DOMAIN`, `ANALYTICS_SCRIPT_URL`, `ANALYTICS_WEBSITE_ID`                                                                                |
+| Newsletter   | `NEWSLETTER_PROVIDER`, `BUTTONDOWN_API_KEY`, `RESEND_API_KEY`, `RESEND_AUDIENCE_ID`                                                                                     |
+| Uploads      | `SUPABASE_*` credentials (local stub fallback by default)                                                                                                               |
+| Beta modules | `BETA_MODULES` (added later): comma list or `all`; unset means all enabled outside production and none in production. See `docs/DEPLOYMENT.md` "Beta Platform Modules". |
+| Redis        | `REDIS_REQUIRED` (added later): defaults to on when `VERCEL_ENV=production`; set `true` on non-Vercel production hosts. Uses `RATE_LIMIT_REDIS_URL`/`REDIS_URL`.        |
 
 Leave providers blank to disable the feature—the UI degrades gracefully.
 

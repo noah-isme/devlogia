@@ -1,6 +1,6 @@
 # CMS revisions and scheduled publishing audit
 
-Last verified: **30 July 2026**.
+Last verified: **4 October 2026**.
 
 ## Scope
 
@@ -14,7 +14,7 @@ This document tracks the implemented CMS/blog revision and scheduling slice: `Po
 - Migration `20260711130000_cms_priority2` creates both tables, indexes them by parent/time, and adds parent foreign keys.
 - Successful post/page creates and updates call snapshot helpers in `src/lib/cms/revisions.ts`.
 - Revision reasons are `autosave`, `manual`, `publish`, or `restore`.
-- Post snapshots include title, slug, summary, MDX, cover, status, and publish time. Page snapshots include title, slug, MDX, and published state.
+- Post snapshots include title, slug, summary, MDX, cover, status, and publish time. Page snapshots include title, slug, MDX, `status`, and `publishedAt`.
 
 ### Restore flow
 
@@ -26,9 +26,10 @@ This document tracks the implemented CMS/blog revision and scheduling slice: `Po
 
 ### Scheduled publishing
 
-- `Post.status` supports `DRAFT`, `SCHEDULED`, and `PUBLISHED`; `publishedAt` stores the due time.
+- `Post.status` supports `DRAFT`, `IN_REVIEW`, `CHANGES_REQUESTED`, `APPROVED`, `SCHEDULED`, and `PUBLISHED`; `publishedAt` stores the due time.
 - `pnpm posts:publish-scheduled` runs `scripts/utils/publish-scheduled.ts`.
-- `publishDueScheduledPosts` selects up to 50 due scheduled posts ordered by due time, publishes them, writes `post:publish` with `source: scheduled-worker`, triggers outbound publish webhooks, and notifies search engines once per non-empty batch.
+- `publishDueScheduledPosts` selects up to 50 due scheduled posts ordered by due time. For each post it runs a transaction that publishes it with an update conditioned on `status: "SCHEDULED"`, writes `post:publish` with `source: scheduled-worker`, and records an `OutboxEvent` for webhook delivery. It notifies search engines once per non-empty batch.
+- `pnpm outbox:process` (and `/api/cron/process-outbox`) drains pending outbox events and delivers the outbound webhooks, so publication and delivery recover independently.
 - Filtering by `SCHEDULED` makes repeated runs idempotent for records already published.
 - The editor exposes status and publish-time inputs. RBAC continues to keep writers draft-only.
 
@@ -40,20 +41,19 @@ This document tracks the implemented CMS/blog revision and scheduling slice: `Po
 
 ## Known gaps
 
-- No deployment scheduler is declared in `vercel.json`. Vercel Cron was removed for Hobby-plan compatibility, so production must call the authenticated `/api/cron/publish-scheduled` endpoint from an external scheduler or run `pnpm posts:publish-scheduled` in a worker/container.
-- Pages use a boolean `published` flag and do not support scheduled publication.
+- No Vercel Cron is declared (it was removed for Hobby-plan compatibility). Scheduling runs in GitHub Actions instead: `.github/workflows/scheduled-publishing.yml` runs every 15 minutes and either POSTs to `SCHEDULER_TARGET_URL` with `CRON_SECRET` or, when that secret is empty, runs `pnpm posts:publish-scheduled`; `.github/workflows/process-outbox.yml` runs `pnpm outbox:process` every 5 minutes. GitHub's scheduled runs can be delayed, so publication is not minute-accurate.
+- Pages now store `status`/`publishedAt` (migration `20260801200700_add_page_scheduled_publishing`), but the page form still exposes only a published toggle and the scheduled worker publishes posts only, so pages cannot be scheduled from the UI.
 - Revisions have an in-editor line diff, but there is no standalone revision-detail/history endpoint and no diff between two arbitrary stored revisions.
 - Restore actions apply immediately from both the revision list and diff view. They do not require an explicit confirmation.
-- Scheduled publishing updates the post, then creates an audit entry, then invokes webhooks without a transaction or outbox. Concurrent workers can also select the same due row because the update does not condition on `status: SCHEDULED`, allowing duplicate audit entries and webhook delivery.
+- ~~Scheduled publishing is not concurrency-safe.~~ Resolved: publication, the audit entry, and the `OutboxEvent` are written in one transaction, and the update is conditioned on `status: "SCHEDULED"`, so a concurrent worker that loses the race publishes nothing and writes no duplicate audit entry or webhook event.
 - Scheduled publishing has narrow unit coverage and no browser flow for future scheduled post → authenticated worker invocation → public journal visibility.
 
 ## Recommended next work
 
-1. Configure an authenticated production scheduler and monitor its exit/result count.
-2. Make claiming/publishing concurrency-safe, then use transaction/outbox semantics so publication and webhook delivery are independently recoverable.
-3. Add an E2E flow for future scheduled post → due worker run → public visibility, including a second worker invocation.
-4. Add explicit restore confirmation and, if needed, a standalone revision history/detail comparison view.
-5. Consider scheduled publication for pages only if the product needs parity with posts.
+1. Monitor the `scheduled-publishing` and `process-outbox` workflow runs (exit status and published/processed counts).
+2. Add an E2E flow for future scheduled post → due worker run → public visibility, including a second worker invocation.
+3. Add explicit restore confirmation and, if needed, a standalone revision history/detail comparison view.
+4. Consider scheduled publication for pages only if the product needs parity with posts.
 
 ## Release check
 
