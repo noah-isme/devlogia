@@ -11,13 +11,17 @@ describe("publishDueScheduledPosts", () => {
     const update = vi.fn(async () => ({ id: "post_1", slug: "ready", status: "PUBLISHED" as const, publishedAt: now }));
     const auditLogCreate = vi.fn(async () => ({ id: "audit_1" }));
 
+    const outboxCreate = vi.fn(async () => ({ id: "outbox_1" }));
+    const outboxEvent = { create: outboxCreate, findMany: vi.fn(async () => []), update: vi.fn(async () => ({})) };
+    const tx = { post: { findMany, update }, auditLog: { create: auditLogCreate }, outboxEvent };
+    const mockPrisma = {
+      ...tx,
+      $transaction: async <T,>(fn: (client: typeof tx) => Promise<T>) => fn(tx),
+    };
+
     const result = await publishDueScheduledPosts({
       now,
-      prisma: {
-        post: { findMany, update },
-        auditLog: { create: auditLogCreate },
-      },
-      triggerOutbound: vi.fn(async () => undefined),
+      prisma: mockPrisma,
       notifySearchEngines: vi.fn(async () => undefined),
     });
 
@@ -29,7 +33,7 @@ describe("publishDueScheduledPosts", () => {
       select: { id: true, slug: true, status: true, publishedAt: true },
     });
     expect(update).toHaveBeenCalledWith({
-      where: { id: "post_1" },
+      where: { id: "post_1", status: "SCHEDULED" },
       data: { status: "PUBLISHED", publishedAt: now },
       select: { id: true, slug: true, status: true, publishedAt: true },
     });

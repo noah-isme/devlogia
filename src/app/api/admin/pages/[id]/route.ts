@@ -1,41 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 
-import type { PrismaClient } from "@prisma/client";
-
 import { auth } from "@/lib/auth";
 import { recordAuditLog } from "@/lib/audit";
 import { can } from "@/lib/rbac";
 import { slugify } from "@/lib/utils";
 import { pageSchema } from "@/lib/validations/page";
 import { createPageRevisionSnapshot } from "@/lib/cms/revisions";
-
-function unauthorized() {
-  return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-}
-
-function forbidden() {
-  return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-}
-
-function notFound() {
-  return NextResponse.json({ error: "Not found" }, { status: 404 });
-}
-
-async function ensureUniqueSlug(prismaClient: PrismaClient, slug: string, excludeId: string) {
-  for (let counter = 0; ; counter += 1) {
-    const candidate = counter === 0 ? slug : `${slug}-${counter}`;
-    const existing = await prismaClient.page.findFirst({
-      where: {
-        slug: candidate,
-        NOT: { id: excludeId },
-      },
-    });
-
-    if (!existing) {
-      return candidate;
-    }
-  }
-}
+import { pageTransition, resolvePageStatusWrite, withDerivedPublished } from "@/lib/cms/page-status";
+import { ensureUniqueSlug } from "@/lib/cms/slugs";
+import { forbidden, notFound, unauthorized } from "@/lib/api/responses";
 
 export async function PATCH(
   request: NextRequest,
@@ -64,51 +37,45 @@ export async function PATCH(
   }
 
   const payload = parsed.data;
-  const slug = await ensureUniqueSlug(prisma, slugify(payload.slug), id);
+  const slug = await ensureUniqueSlug(prisma.page, slugify(payload.slug), id);
 
+  const statusFields = resolvePageStatusWrite(payload.published, existing);
   const page = await prisma.page.update({
     where: { id },
     data: {
       title: payload.title,
       slug,
       contentMdx: payload.contentMdx,
-      published: payload.published,
+      status: statusFields.status,
+      publishedAt: statusFields.publishedAt,
     },
   });
+  const transition = pageTransition(existing.status, page.status);
 
   await createPageRevisionSnapshot({
     prisma,
     page: existing,
     userId: session.user.id,
-    reason: !existing.published && page.published ? "publish" : "manual",
+    reason: transition === "page:publish" ? "publish" : "manual",
   });
 
   await recordAuditLog({
     userId: session.user.id,
     action: "page:update",
     targetId: page.id,
-    meta: { published: page.published },
+    meta: { status: page.status, published: page.status === "PUBLISHED" },
   });
 
-  if (!existing.published && page.published) {
+  if (transition !== "page:update") {
     await recordAuditLog({
       userId: session.user.id,
-      action: "page:publish",
+      action: transition,
       targetId: page.id,
       meta: { slug: page.slug },
     });
   }
 
-  if (existing.published && !page.published) {
-    await recordAuditLog({
-      userId: session.user.id,
-      action: "page:unpublish",
-      targetId: page.id,
-      meta: { slug: page.slug },
-    });
-  }
-
-  return NextResponse.json({ page });
+  return NextResponse.json({ page: withDerivedPublished(page) });
 }
 
 export async function DELETE(

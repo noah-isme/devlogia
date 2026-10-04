@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -43,10 +44,10 @@ export async function GET(request: Request, { params }: RouteParams) {
     return NextResponse.json({ error: "Post not found" }, { status: 404 });
   }
 
-  const where = { postId: id };
-  if (cursor) {
-    where["createdAt"] = { lt: new Date(cursor) };
-  }
+  const where: Prisma.PostRevisionWhereInput = {
+    postId: id,
+    ...(cursor ? { createdAt: { lt: new Date(cursor) } } : {}),
+  };
 
   const revisions = await prisma.postRevision.findMany({
     where,
