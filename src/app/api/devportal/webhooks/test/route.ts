@@ -4,20 +4,20 @@ import { performance } from "node:perf_hooks";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import { auth } from "@/lib/auth";
+import type { Role } from "@/lib/rbac";
+import { ReplayStoreUnavailableError, registerNonce } from "@/lib/security/replay-store";
+import { OutboundAddressBlockedError, sendGuardedRequest, validateOutboundUrl } from "@/lib/security/outbound-url";
+
 const requestSchema = z.object({
   url: z.string().url(),
   event: z.string().min(1),
   payload: z.unknown().optional(),
   headers: z.record(z.string(), z.string()).optional(),
-  nonce: z.string().optional(),
+  nonce: z.string().min(1).max(128).optional(),
 });
 
-type ReplayEntry = {
-  nonce: string;
-  expiresAt: number;
-};
-
-const replayStore: ReplayEntry[] = [];
+const ALLOWED_ROLES = new Set<Role>(["superadmin", "admin", "tenantAdmin"]);
 
 function getSigningKey() {
   const key = process.env.WEBHOOK_SIGNING_KEY;
@@ -31,36 +31,47 @@ function generateNonce() {
   return randomBytes(12).toString("hex");
 }
 
-function registerNonce(nonce: string, ttlMs: number) {
-  const now = Date.now();
-  const expiresAt = now + ttlMs;
-  // remove expired entries
-  for (let index = replayStore.length - 1; index >= 0; index -= 1) {
-    if (replayStore[index].expiresAt <= now) {
-      replayStore.splice(index, 1);
-    }
-  }
-
-  if (replayStore.some((entry) => entry.nonce === nonce && entry.expiresAt > now)) {
-    return false;
-  }
-
-  replayStore.push({ nonce, expiresAt });
-  return true;
+function targetNotAllowed() {
+  return NextResponse.json({ error: "Target host not allowed" }, { status: 400 });
 }
 
 export async function POST(request: Request) {
+  const session = await auth();
+  if (!session?.user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  const role = session.user.role ?? "viewer";
+  if (!ALLOWED_ROLES.has(role)) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
   const body = await request.json().catch(() => null);
   const parsed = requestSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json({ error: "Invalid webhook request" }, { status: 400 });
   }
 
+  const target = await validateOutboundUrl(parsed.data.url);
+  if (!target.ok) {
+    if (target.reason === "protocol_not_allowed" || target.reason === "invalid_url") {
+      return NextResponse.json({ error: "Target URL not allowed" }, { status: 400 });
+    }
+    return targetNotAllowed();
+  }
+
   const ttlSeconds = Number(process.env.WEBHOOK_REPLAY_TTL_SEC ?? "300");
   const ttlMs = Number.isFinite(ttlSeconds) && ttlSeconds > 0 ? ttlSeconds * 1000 : 300_000;
   const nonce = parsed.data.nonce ?? generateNonce();
 
-  const registered = registerNonce(nonce, ttlMs);
+  let registered: boolean;
+  try {
+    registered = await registerNonce(nonce, ttlMs);
+  } catch (error) {
+    if (error instanceof ReplayStoreUnavailableError) {
+      return NextResponse.json({ error: "Replay protection unavailable" }, { status: 503 });
+    }
+    throw error;
+  }
   if (!registered) {
     return NextResponse.json({ error: "Replay detected" }, { status: 409 });
   }
@@ -88,7 +99,9 @@ export async function POST(request: Request) {
   const started = performance.now();
 
   try {
-    const response = await fetch(parsed.data.url, {
+    // http/https.request with a guarded `lookup` hook: the connect address is
+    // re-classified (DNS rebinding) and redirects are never followed.
+    const response = await sendGuardedRequest(target.url, {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -104,7 +117,7 @@ export async function POST(request: Request) {
     clearTimeout(timeout);
 
     const latencyMs = performance.now() - started;
-    const text = await response.text();
+    const text = response.body;
     const excerpt = text.length > 2000 ? `${text.slice(0, 2000)}…` : text;
 
     return NextResponse.json({
@@ -117,6 +130,9 @@ export async function POST(request: Request) {
     });
   } catch (error) {
     clearTimeout(timeout);
+    if (error instanceof OutboundAddressBlockedError) {
+      return targetNotAllowed();
+    }
     console.error("Failed to dispatch webhook", error);
     return NextResponse.json({ error: "Failed to dispatch webhook" }, { status: 422 });
   }

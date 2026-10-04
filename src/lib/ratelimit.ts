@@ -1,8 +1,20 @@
-import { createHash } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 
 import type Redis from "ioredis";
 
-import { getRedis, getRedisLastError, initRedis } from "@/lib/redis";
+import { logger } from "@/lib/logger";
+import {
+  getRedis,
+  getRedisLastError,
+  getRedisRetryCooldownMs,
+  getRedisUrl,
+  initRedis,
+  isRedisAvailable,
+  isRedisCircuitOpen,
+  isRedisRequired,
+  markRedisFailure,
+  reportRedisRequiredButMissing,
+} from "@/lib/redis";
 
 const memoryBuckets = new Map<string, { tokens: number; updatedAt: number }>();
 const memoryDenylist = new Map<string, number>();
@@ -92,12 +104,42 @@ function consumeMemoryBucket(identifier: string, limit: number, options: RateLim
   };
 }
 
-async function ensureRedisClient() {
+let lastRedisErrorLogAt: number | null = null;
+
+async function ensureRedisClient(): Promise<Redis | null> {
+  if (!getRedisUrl()) {
+    reportRedisRequiredButMissing();
+    return null;
+  }
+  // Circuit open: skip Redis entirely (no connect or command timeout per request).
+  if (!isRedisAvailable()) {
+    return null;
+  }
   const existing = getRedis();
   if (existing) {
     return existing;
   }
   return initRedis();
+}
+
+function reportRedisError(error: unknown) {
+  markRedisFailure(error);
+  const now = Date.now();
+  if (lastRedisErrorLogAt === null || now - lastRedisErrorLogAt >= getRedisRetryCooldownMs()) {
+    lastRedisErrorLogAt = now;
+    logger.error({ err: error }, "Rate limiter Redis error; falling back to memory");
+  }
+}
+
+type RedisAttempt<T> = { ok: true; value: T } | { ok: false };
+
+async function attemptRedis<T>(operation: () => Promise<T>): Promise<RedisAttempt<T>> {
+  try {
+    return { ok: true, value: await operation() };
+  } catch (error) {
+    reportRedisError(error);
+    return { ok: false };
+  }
 }
 
 async function consumeRedisBucket(
@@ -174,41 +216,42 @@ async function consumeRedisBucket(
   };
 }
 
-async function isDenylisted(redis: Redis | null, identifier: string) {
+type DenyStatus = { blocked: true; retryAfter: number } | { blocked: false };
+
+async function isDenylistedInRedis(redis: Redis, identifier: string): Promise<DenyStatus> {
   const now = Date.now();
-
-  if (redis) {
-    const blockedUntil = await redis.get(`deny:${identifier}:until`);
-    if (blockedUntil) {
-      const until = Number(blockedUntil);
-      if (Number.isFinite(until) && until > now) {
-        return { blocked: true as const, retryAfter: Math.ceil((until - now) / 1000) };
-      }
+  const blockedUntil = await redis.get(`deny:${identifier}:until`);
+  if (blockedUntil) {
+    const until = Number(blockedUntil);
+    if (Number.isFinite(until) && until > now) {
+      return { blocked: true, retryAfter: Math.ceil((until - now) / 1000) };
     }
-    return { blocked: false as const };
   }
-
-  const until = memoryDenylist.get(identifier);
-  if (until && until > now) {
-    return { blocked: true as const, retryAfter: Math.ceil((until - now) / 1000) };
-  }
-
-  return { blocked: false as const };
+  return { blocked: false };
 }
 
-async function registerDenylist(redis: Redis | null, identifier: string) {
+function isDenylistedInMemory(identifier: string): DenyStatus {
+  const now = Date.now();
+  const until = memoryDenylist.get(identifier);
+  if (until && until > now) {
+    return { blocked: true, retryAfter: Math.ceil((until - now) / 1000) };
+  }
+  return { blocked: false };
+}
+
+async function registerDenylistInRedis(redis: Redis, identifier: string) {
   const now = Date.now();
   const baseKey = `deny:${identifier}`;
+  const count = await redis.incr(`${baseKey}:count`);
+  const duration = Math.min(MAX_BLOCK_MS, BASE_BLOCK_MS * 2 ** Math.max(0, count - 1));
+  const until = now + duration;
+  await redis.set(`${baseKey}:until`, String(until), "PX", duration);
+  await redis.pexpire(`${baseKey}:count`, 24 * 3600 * 1000);
+  return { until, duration };
+}
 
-  if (redis) {
-    const count = await redis.incr(`${baseKey}:count`);
-    const duration = Math.min(MAX_BLOCK_MS, BASE_BLOCK_MS * 2 ** Math.max(0, count - 1));
-    const until = now + duration;
-    await redis.set(`${baseKey}:until`, String(until), "PX", duration);
-    await redis.pexpire(`${baseKey}:count`, 24 * 3600 * 1000);
-    return { until, duration };
-  }
-
+function registerDenylistInMemory(identifier: string) {
+  const now = Date.now();
   const currentCount = (memoryDenyCounts.get(identifier) ?? 0) + 1;
   memoryDenyCounts.set(identifier, currentCount);
   const duration = Math.min(MAX_BLOCK_MS, BASE_BLOCK_MS * 2 ** Math.max(0, currentCount - 1));
@@ -227,8 +270,22 @@ export async function checkRateLimit(
     return { success: true, remaining: limit, reset: resolveNow(options.now) + windowMs, limit };
   }
 
-  const redis = await ensureRedisClient();
-  const deny = await isDenylisted(redis, identifier);
+  // Any Redis error fails open to the in-memory path for the rest of this call;
+  // `markRedisFailure` also opens the circuit so later calls skip Redis.
+  let redis = await ensureRedisClient();
+
+  let deny: DenyStatus | null = null;
+  if (redis) {
+    const client = redis;
+    const attempt = await attemptRedis(() => isDenylistedInRedis(client, identifier));
+    if (attempt.ok) {
+      deny = attempt.value;
+    } else {
+      redis = null;
+    }
+  }
+  deny ??= isDenylistedInMemory(identifier);
+
   if (deny.blocked) {
     return {
       success: false,
@@ -240,15 +297,28 @@ export async function checkRateLimit(
     };
   }
 
-  let result: RateLimitResult;
+  let result: RateLimitResult | null = null;
   if (redis) {
-    result = await consumeRedisBucket(redis, identifier, limit, { ...options, windowMs });
-  } else {
-    result = consumeMemoryBucket(identifier, limit, { ...options, windowMs });
+    const client = redis;
+    const attempt = await attemptRedis(() => consumeRedisBucket(client, identifier, limit, { ...options, windowMs }));
+    if (attempt.ok) {
+      result = attempt.value;
+    } else {
+      redis = null;
+    }
   }
+  result ??= consumeMemoryBucket(identifier, limit, { ...options, windowMs });
 
   if (!result.success) {
-    const abuse = await registerDenylist(redis, identifier);
+    let abuse: { until: number; duration: number } | null = null;
+    if (redis) {
+      const client = redis;
+      const attempt = await attemptRedis(() => registerDenylistInRedis(client, identifier));
+      if (attempt.ok) {
+        abuse = attempt.value;
+      }
+    }
+    abuse ??= registerDenylistInMemory(identifier);
     result.retryAfter = Math.ceil(abuse.duration / 1000);
     result.blocked = true;
   }
@@ -268,6 +338,7 @@ export function resetRateLimits() {
   memoryBuckets.clear();
   memoryDenylist.clear();
   memoryDenyCounts.clear();
+  lastRedisErrorLogAt = null;
 }
 
 export function resolveRateLimitKey(request: Request, fallback = "anonymous") {
@@ -283,9 +354,20 @@ export function resolveRateLimitKey(request: Request, fallback = "anonymous") {
   return header.split(",")[0].trim() || fallback;
 }
 
+function hasValidInternalSecret(request: Request) {
+  const secret = process.env.INTERNAL_REQUEST_SECRET;
+  const headerValue = request.headers.get("x-devlogia-internal");
+  // Without a configured secret the header is ignored entirely.
+  if (!secret || !headerValue) {
+    return false;
+  }
+  const provided = Buffer.from(headerValue);
+  const expected = Buffer.from(secret);
+  return provided.length === expected.length && timingSafeEqual(provided, expected);
+}
+
 export function isRateLimitBypassed(request: Request) {
-  const headerValue = request.headers.get("x-devlogia-internal") ?? "";
-  if (headerValue && ["1", "true", "internal"].includes(headerValue.toLowerCase())) {
+  if (hasValidInternalSecret(request)) {
     return true;
   }
 
@@ -316,9 +398,14 @@ export function buildRateLimitHeaders(result: RateLimitResult, limit: number): R
 }
 
 export function getRateLimitDiagnostics() {
-  const client = getRedis();
+  const provider: "redis" | "memory" = getRedis() ? "redis" : "memory";
+  const required = isRedisRequired();
   return {
-    provider: client ? "redis" : "memory",
+    provider,
     lastError: getRedisLastError()?.message ?? null,
+    required,
+    configured: Boolean(getRedisUrl()),
+    circuitOpen: isRedisCircuitOpen(),
+    degraded: required && provider !== "redis",
   };
 }

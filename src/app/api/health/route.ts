@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 
 import { logger } from "@/lib/logger";
 import { getRateLimitDiagnostics } from "@/lib/ratelimit";
-import { initRedis } from "@/lib/redis";
+import { getRedisUrl, initRedis, isRedisRequired } from "@/lib/redis";
 import { isDatabaseEnabled, prisma } from "@/lib/prisma";
 import { storageHealthCheck } from "@/lib/storage";
 import { fetchSchemaState, getVersionMetadata } from "@/lib/version";
@@ -42,7 +42,10 @@ async function checkDatabase(): Promise<CheckResult> {
 }
 
 async function checkRedis(): Promise<CheckResult> {
-  if (!process.env.RATE_LIMIT_REDIS_URL) {
+  if (!getRedisUrl()) {
+    if (isRedisRequired()) {
+      return { status: "error", error: "Redis is required but not configured" };
+    }
     return { status: "disabled" };
   }
 
