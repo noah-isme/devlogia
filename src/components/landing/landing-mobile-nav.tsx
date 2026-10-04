@@ -6,9 +6,13 @@ import { Button } from "@/components/ui/button";
 
 type LandingMobileNavProps = {
   showPricing?: boolean;
+  showDeveloperDocs?: boolean;
 };
 
-export function LandingMobileNav({ showPricing = false }: LandingMobileNavProps) {
+export function LandingMobileNav({
+  showPricing = false,
+  showDeveloperDocs = false,
+}: LandingMobileNavProps) {
   const [isOpen, setIsOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
 
@@ -31,7 +35,7 @@ export function LandingMobileNav({ showPricing = false }: LandingMobileNavProps)
   const links = [
     { href: "/#features", label: "Features" },
     ...(showPricing ? [{ href: "/#pricing", label: "Pricing" }] : []),
-    { href: "/developers", label: "Docs" },
+    ...(showDeveloperDocs ? [{ href: "/developers", label: "Docs" }] : []),
     { href: "/blog", label: "Journal" },
     { href: "/admin/login", label: "Login" },
   ];

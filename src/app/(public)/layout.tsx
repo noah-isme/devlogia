@@ -6,6 +6,7 @@ import { JsonLd } from "@/components/json-ld";
 import { TelemetryProvider } from "@/components/telemetry-provider";
 import { LandingNavbar } from "@/components/landing/landing-navbar";
 import { CommandPalette } from "@/components/navigation/CommandPalette";
+import { getHiddenBetaHrefs, isBetaModuleEnabled } from "@/lib/feature-flags";
 import { billingFrontendEnabled } from "@/lib/features";
 import { buildOrganizationJsonLd, siteConfig } from "@/lib/seo";
 
@@ -14,9 +15,12 @@ type PublicLayoutProps = {
 };
 
 export default function PublicLayout({ children }: PublicLayoutProps) {
+  const showMarketplace = isBetaModuleEnabled("marketplace");
+  const showDeveloperDocs = isBetaModuleEnabled("devportal");
+
   return (
     <TelemetryProvider page="public">
-      <CommandPalette />
+      <CommandPalette hiddenHrefs={getHiddenBetaHrefs()} />
       <div className="flex min-h-screen w-full flex-col">
         <LandingNavbar />
         <main id="main-content" className="flex-1">
@@ -62,27 +66,31 @@ export default function PublicLayout({ children }: PublicLayoutProps) {
                       </Link>
                     </li>
                   ) : null}
-                  <li>
-                    <Link
-                      href="/admin/marketplace"
-                      className="transition hover:text-background"
-                    >
-                      Marketplace
-                    </Link>
-                  </li>
+                  {showMarketplace ? (
+                    <li>
+                      <Link
+                        href="/admin/marketplace"
+                        className="transition hover:text-background"
+                      >
+                        Marketplace
+                      </Link>
+                    </li>
+                  ) : null}
                 </ul>
               </div>
               <div className="space-y-4">
                 <h3 className="text-sm font-semibold">Resources</h3>
                 <ul className="space-y-3 text-sm text-background/60">
-                  <li>
-                    <Link
-                      href="/developers"
-                      className="transition hover:text-background"
-                    >
-                      Documentation
-                    </Link>
-                  </li>
+                  {showDeveloperDocs ? (
+                    <li>
+                      <Link
+                        href="/developers"
+                        className="transition hover:text-background"
+                      >
+                        Documentation
+                      </Link>
+                    </li>
+                  ) : null}
                   <li>
                     <Link
                       href="/blog"

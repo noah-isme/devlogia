@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { getToken } from "next-auth/jwt";
 
+import { isBetaModuleEnabled, resolveBetaModule } from "@/lib/feature-flags";
+
 // Logger and metrics are not edge-compatible, disabled for now
 // import { createRequestLogger } from "@/lib/logger";
 // import { recordRequestMetrics } from "@/lib/metrics";
@@ -57,6 +59,14 @@ export default async function proxy(request: NextRequest) {
   let response: NextResponse | null = null;
 
   try {
+    const betaModule = resolveBetaModule(pathname);
+    if (betaModule && !isBetaModuleEnabled(betaModule)) {
+      response = pathname.startsWith("/api/")
+        ? NextResponse.json({ error: "Not Found" }, { status: 404 })
+        : new NextResponse(null, { status: 404 });
+      return response;
+    }
+
     const isAdminPage = pathname.startsWith("/admin");
     const isAdminApi = pathname.startsWith("/api/admin");
     const isLoginPage = pathname === "/admin/login";
