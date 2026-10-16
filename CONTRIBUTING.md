@@ -40,7 +40,7 @@ pnpm test
 pnpm build
 ```
 
-If you touched API schemas or route handlers, regenerate the OpenAPI bundle and commit it:
+If you added or changed a route that external clients use, register it in `src/lib/openapi/document.ts` (the spec is a curated subset, not generated from every route handler), then regenerate the OpenAPI bundle and commit it:
 
 ```bash
 pnpm openapi:generate
@@ -65,8 +65,8 @@ For major UI updates, capture a screenshot and attach it to the PR.
 
 ## 📦 OpenAPI outputs
 
-- `/api/docs` renders the MDX-powered reference using the generated schema.
-- `/api/openapi.json` mirrors the data consumed by tools and the SwaggerHub upload job.
-- `openapi.yaml` should always reflect the latest schema — regenerate it with `pnpm openapi:generate` before merging API changes.
+- `openapi.yaml` is a serialized snapshot of the curated document in `src/lib/openapi/document.ts`; `/api/openapi.json` and `/api/docs/openapi.json` both serve that same document, and CI uploads `openapi.yaml` to SwaggerHub.
+- The spec covers only the routes registered in `document.ts` (see [README → OpenAPI and SDK](README.md#openapi-and-sdk)). Regenerate with `pnpm openapi:generate` after changing it; `pnpm openapi:validate` checks validity, not coverage.
+- Permission changes must update [docs/AUTHORIZATION.md](docs/AUTHORIZATION.md) alongside `src/lib/rbac.ts`.
 
 Happy shipping! 🚀

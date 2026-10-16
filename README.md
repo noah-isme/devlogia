@@ -43,7 +43,7 @@ The checked-in beta SDK exports `DevlogiaSDK` with `feed`, `insights`, `federati
 | Audio   | Web Speech API & TTS cleaner narration engine           |
 | Media   | Supabase Storage with a local `public/uploads` fallback |
 | Tests   | Vitest, Testing Library, and Playwright                 |
-| API     | App Router route handlers and generated OpenAPI         |
+| API     | App Router route handlers and a curated OpenAPI spec    |
 
 ## Quick start
 
@@ -154,7 +154,7 @@ devlogia/
 ├── src/components/       Public, admin, editor, and developer-portal UI
 ├── src/lib/              Auth, CMS, security, AI translation, TTS, telemetry, and domain helpers
 ├── tests/e2e/            Playwright browser tests
-└── openapi.yaml          Generated API schema
+└── openapi.yaml          OpenAPI snapshot of the curated public spec
 ```
 
 See [docs/README.md](docs/README.md) for the documentation map, ownership, and historical-document policy.
@@ -181,8 +181,8 @@ Operational/API routes:
 - `/api/admin/api-keys` & `/api/admin/api-keys/[id]` list, issue, and revoke scoped API keys and access tokens.
 - `/api/health` reports component status, latency, version, schema state, and rate-limit diagnostics.
 - `/api/ready` returns `503` during maintenance, database failure, or pending migrations.
-- `/api/docs` renders the MDX-powered API reference built from the generated schema.
-- `/api/openapi.json` and `/api/docs/openapi.json` expose the generated OpenAPI document.
+- `/api/docs` renders the MDX-powered API reference.
+- `/api/openapi.json` and `/api/docs/openapi.json` both serve the curated OpenAPI document from `src/lib/openapi/document.ts` (see [OpenAPI and SDK](#openapi-and-sdk)).
 - `/api/rss`, `/api/sitemap`, and `/api/og` power discovery and social previews.
 - `/api/workspaces` and `/api/workspaces/[id]` support tenant collaboration room management, including member assignments and presence metadata.
 - `/api/plugins` and `/api/plugins/[id]` support marketplace plugin publishing and configuration updates.
@@ -268,23 +268,32 @@ The full Playwright suite should still be run for the target release environment
 - Static pages use the same `status`/`publishedAt` fields; the page form still exposes a single published toggle, and only `PUBLISHED` pages with `publishedAt` in the past are served publicly.
 - Successful post/page writes create revision snapshots; the admin UI can restore prior revisions.
 - `pnpm posts:publish-scheduled` publishes due posts and records scheduled-worker audit metadata.
-- Writers remain draft-only; higher roles receive publish/schedule capabilities according to RBAC.
+- Writers remain draft-only; higher roles receive publish/schedule capabilities according to RBAC. See [docs/AUTHORIZATION.md](docs/AUTHORIZATION.md) for the full role × action matrix and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for allowed status transitions.
 - Media uses Supabase in configured deployments and local files during offline/CI flows.
 - AI editor controls remain disabled when no provider is configured.
 
 ## OpenAPI and SDK
 
-After changing public route schemas:
+The OpenAPI spec is a **curated subset**, not a scan of every route handler. Paths are registered by hand in `src/lib/openapi/document.ts`; `pnpm openapi:generate` serializes that document to `openapi.yaml`, and both `/api/openapi.json` and `/api/docs/openapi.json` serve the same document. It currently covers 8 of the ~91 route handlers:
+
+- `GET /api/auth/session`, `GET /api/posts`, `GET /api/pages`, `GET /api/rss`, `GET /api/sitemap`, `GET /api/analytics`, `POST /api/uploadthing`, `GET /api/openapi.json`
+
+Everything else is undocumented in the spec. That includes search, comments, reactions, subscribe, TTS, translation, AI, health/readiness, the beta platform routes (workspaces, extensions, plugins, federation, billing, devportal), and all `/api/admin/*` routes. `openapi:validate` checks that the spec is well formed, not that it is complete. Read the route handler under `src/app/api` for any path not in the list.
+
+When you add or change a route that external clients should use, register it in `src/lib/openapi/document.ts`, then:
 
 ```bash
 pnpm openapi:generate
 pnpm openapi:validate
 ```
 
-The checked-in beta SDK exports `DevlogiaSDK` with `feed`, `insights`, `federation`, `auth`, and `ai` modules. Build it locally with `pnpm sdk:build`. Treat SDK methods that target beta platform routes as preview APIs and verify their corresponding route exists in the deployment before integrating.
+See [Release scope](#release-scope) for the SDK surface; [docs/SDK_GUIDE.md](docs/SDK_GUIDE.md) lists SDK methods whose routes do not exist yet.
 
 ## Operations and security
 
+- Architecture, data model, and post lifecycle: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- Roles and permissions: [docs/AUTHORIZATION.md](docs/AUTHORIZATION.md)
+- Changelog: [CHANGELOG.md](CHANGELOG.md)
 - Deployment: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)
 - Operations: [docs/OPERATIONS.md](docs/OPERATIONS.md)
 - Backup and restore: [docs/BACKUP_RESTORE.md](docs/BACKUP_RESTORE.md)
